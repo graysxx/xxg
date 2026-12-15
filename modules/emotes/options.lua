@@ -1,10 +1,7 @@
 return {order = 10, build = function(ctx, tab)
 	local E = ctx.emotes
 	local section = tab:addSection("Emote Options")
-	section:addToggle("Keep Emote While Moving", false, function(v)
-		E.opts.keepMoving = v
-		if not v then E.arm() end -- dimatikan di tengah emote: gerak berikutnya langsung menghentikannya
-	end)
+	section:addToggle("Keep Emote While Moving", false, function(v) E.setKeep(v) end)
 	section:addToggle("Loop Emote", false, function(v)
 		E.opts.loopEmote = v
 		E.setLoop(v)

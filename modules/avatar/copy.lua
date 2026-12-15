@@ -26,7 +26,7 @@ return {order = 10, build = function(ctx, tab)
 		end
 
 		A.desc = desc
-		local ok, why = A.build(desc)
+		local ok, why = A.build(desc, true)
 		busy = false
 		if ok then
 			UI:notify("Avatar applied (only you see it)", "success")

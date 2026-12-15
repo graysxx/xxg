@@ -8,6 +8,7 @@ return {order = 0, page = false, build = function(ctx)
 	local E = {opts = {keepMoving = false, loopEmote = false, speed = 1}, favList = {}}
 	ctx.emotes = E
 	local activeTrack, stopped, lastPos, armed = nil, true, 0, true
+	local current, trackDirect = nil, false -- emote yang sedang aktif, dan apakah track-nya milik kita
 	local painters = {} -- [id] = {fungsi paint bintang}
 
 	local function humanoid()
@@ -93,6 +94,7 @@ return {order = 0, page = false, build = function(ctx)
 
 	function E.stop()
 		stopped = true
+		current, trackDirect = nil, false
 		if activeTrack then pcall(function() activeTrack:Stop(0.15) end); activeTrack = nil end
 		local animator = animatorOf(humanoid())
 		if animator then
@@ -179,17 +181,38 @@ return {order = 0, page = false, build = function(ctx)
 	function E.play(id, name)
 		E.stop()
 		local h = humanoid()
-		local track = playDirect(id) or playViaSystem(id, name)
+		local track = playDirect(id)
+		local direct = track ~= nil
+		if not track then track = playViaSystem(id, name) end
 		if not track then
 			UI:notify("Failed to play emote", "error")
 			return
 		end
+		if not direct and E.opts.keepMoving then
+			UI:notify("This emote cannot be kept while moving", "info")
+		end
 		stopped = false
+		trackDirect = direct
+		current = {id = id, name = name}
 		activeTrack = (typeof(track) == "Instance") and track or nil
 		lastPos = 0
 		-- kalau dimulai saat sedang bergerak, emote jalan sampai kamu berhenti dulu sebentar
 		armed = not (h and movingOrAirborne(h))
 		if activeTrack then pcall(function() activeTrack:AdjustSpeed(E.opts.speed) end) end
+	end
+
+	-- dipanggil toggle "Keep Emote While Moving"
+	function E.setKeep(v)
+		E.opts.keepMoving = v
+		if not v then
+			armed = true -- dimatikan di tengah emote: gerak berikutnya langsung menghentikannya
+			return
+		end
+		-- dinyalakan di tengah emote yang track-nya bukan milik kita: ulang lewat track kita supaya tidak diputus saat bergerak
+		if not stopped and current and not trackDirect then
+			local id, name = current.id, current.name
+			task.spawn(function() E.play(id, name) end)
+		end
 	end
 
 	local keepConn = RunService.Heartbeat:Connect(function()
@@ -226,7 +249,7 @@ return {order = 0, page = false, build = function(ctx)
 		end
 	end)
 	local charConn = LocalPlayer.CharacterAdded:Connect(function()
-		activeTrack, stopped = nil, true
+		activeTrack, stopped, current, trackDirect = nil, true, nil, false
 	end)
 
 	ctx.modules["emotes.core"] = {
