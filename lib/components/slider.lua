@@ -1,18 +1,13 @@
 return function(L)
-	local Players, UserInputService, TweenService, RunService, TextService = L.Players, L.UserInputService, L.TweenService, L.RunService, L.TextService
-	local LocalPlayer = L.LocalPlayer
-	local Theme, ThemePresets, ThemeOrder, THEME_KEYS = L.Theme, L.ThemePresets, L.ThemeOrder, L.THEME_KEYS
-	local create, tween, apply, corner, stroke, padding, listLayout, newLabel = L.create, L.tween, L.apply, L.corner, L.stroke, L.padding, L.listLayout, L.newLabel
-	local surface, colorKey, accentGradient, accentOutline, panelBg = L.surface, L.colorKey, L.accentGradient, L.accentOutline, L.panelBg
-	local makeIcon, popCard, makeDraggable, windowButton = L.makeIcon, L.popCard, L.makeDraggable, L.windowButton
-	local AUTO_Y, HOVER_SCALE = L.AUTO_Y, L.HOVER_SCALE
-	local MIN_W, MIN_H, MINI_BAR_H, MINIMIZED_H = L.MIN_W, L.MIN_H, L.MINI_BAR_H, L.MINIMIZED_H
-	local CHIP_PAD, CHIP_ICON, CHIP_GAP = L.CHIP_PAD, L.CHIP_ICON, L.CHIP_GAP
-	local library, page, section = L.library, L.page, L.section
-	local Surfaces, themeHooks, S = L.Surfaces, L.themeHooks, L.S
-	local newRow = L.newRow
+	local UserInputService = L.UserInputService
+	local Theme = L.Theme
+	local create, tween, corner, stroke, newLabel = L.create, L.tween, L.corner, L.stroke, L.newLabel
+	local accentGradient, accentOutline = L.accentGradient, L.accentOutline
+	local section, themeHooks, newRow = L.section, L.themeHooks, L.newRow
 
-	function section:addSlider(title, default, min, max, callback, suffix)
+	-- Klik 2x pada slider untuk mengetik angka. suffix (opsional) mis. "%".
+	-- unbounded (opsional): angka yang diketik tidak dibatasi min/max (geser tetap dibatasi).
+	function section:addSlider(title, default, min, max, callback, suffix, unbounded)
 		suffix = suffix or ""
 		local value = math.clamp(default or min, min, max)
 		local row = newRow(self, 60, "Frame", {Name = "Slider"})
@@ -49,10 +44,10 @@ return function(L)
 			ZIndex = 4, Parent = track,
 		})
 
-		local function setValue(v)
-			v = math.clamp(v, min, max)
+		local function setValue(v, typed)
+			if not (typed and unbounded) then v = math.clamp(v, min, max) end
 			box.Text = tostring(v) .. suffix
-			local pct = (v - min) / (max - min)
+			local pct = math.clamp((v - min) / (max - min), 0, 1)
 			fill.Visible = pct > 0
 			tween(fill, {Size = UDim2.new(pct, 0, 1, 0)}, 0.05)
 			if v ~= value then
@@ -70,7 +65,7 @@ return function(L)
 		hit.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				local now = os.clock()
-				if now - lastClick < 0.35 then 
+				if now - lastClick < 0.35 then -- klik 2x -> ketik angka
 					lastClick = 0
 					dragging = false
 					hit.Visible = false
@@ -100,7 +95,7 @@ return function(L)
 			hit.Visible = true
 			local n = tonumber(string.match(box.Text, "-?%d+%.?%d*"))
 			if n then
-				setValue(math.floor(n))
+				setValue(math.floor(n), true)
 			else
 				box.Text = tostring(value) .. suffix
 			end
