@@ -13,6 +13,20 @@ return {order = 0, page = false, build = function(ctx)
 		return (tostring(err):gsub("^.-:%d+:%s*", "")):sub(1, 70)
 	end
 
+	-- pulihkan pengaturan Humanoid ke normal (dipakai tombol Fix Character)
+	function A.fix()
+		local h = A.humanoid()
+		if not h then return false end
+		pcall(function()
+			h:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+			h.RequiresNeck = true
+			h.BreakJointsOnDeath = true
+			h.PlatformStand = false
+		end)
+		return true
+	end
+	A.fix()
+
 	-- A.original = avatar asli akunmu (cadangan untuk Reset); A.desc = deskripsi kerja yang diedit
 	A.original, A.desc = nil, nil
 	task.spawn(function()
@@ -128,7 +142,7 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
-	-- R6: hanya kepala (mesh + wajah) yang bisa diganti; badan R6 tidak punya bentuk lain
+	-- R6: hanya kepala (mesh + wajah) yang bisa diganti
 	local function morphR6(c, model)
 		local head, mhead = c:FindFirstChild("Head"), model:FindFirstChild("Head")
 		if not (head and mhead) then return false end
@@ -145,11 +159,9 @@ return {order = 0, page = false, build = function(ctx)
 		local c, h = A.character(), A.humanoid()
 		if not (c and h) then return false, "no character" end
 
-		-- cegah karakter mati / respawn selama bagian badan diganti
+		-- cegah karakter mati karena leher putus sementara bagian badan diganti
 		local prevNeck, prevBreak = h.RequiresNeck, h.BreakJointsOnDeath
-		local prevDead = h:GetStateEnabled(Enum.HumanoidStateType.Dead)
 		h.RequiresNeck, h.BreakJointsOnDeath = false, false
-		h:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
 
 		local ok, err = pcall(function()
 			for _, d in ipairs(c:GetChildren()) do
@@ -170,25 +182,42 @@ return {order = 0, page = false, build = function(ctx)
 			end
 		end)
 
-		task.delay(0.6, function()
+		-- selalu dikembalikan, walaupun terjadi error di atas
+		task.delay(0.8, function()
 			pcall(function()
 				h.RequiresNeck, h.BreakJointsOnDeath = prevNeck, prevBreak
-				h:SetStateEnabled(Enum.HumanoidStateType.Dead, prevDead)
 			end)
 		end)
 		if not ok then return false, A.short(err) end
 		return true
 	end
 
-	-- bangun avatar dari HumanoidDescription lalu terapkan ke karaktermu, langsung di tempat
-	function A.build(desc)
+	local function buildInner(desc)
 		local h = A.humanoid()
 		if not (h and desc) then return false, "no character" end
-		local ok, model = pcall(function() return Players:CreateHumanoidModelFromDescription(desc, h.RigType) end)
-		if not ok or not model then return false, "could not build avatar: " .. A.short(model) end
-		local okM, err = A.morph(model)
-		model:Destroy()
-		return okM, err
+
+		-- minta model ke Roblox di thread terpisah dengan batas waktu 12 detik
+		local model, err, done = nil, nil, false
+		task.spawn(function()
+			local ok, res = pcall(function() return Players:CreateHumanoidModelFromDescription(desc, h.RigType) end)
+			if ok then model = res else err = res end
+			done = true
+		end)
+		local t0 = os.clock()
+		while not done and os.clock() - t0 < 12 do task.wait(0.1) end
+		if not done then return false, "timeout: Roblox did not return the avatar model" end
+		if not model then return false, "could not build avatar: " .. A.short(err) end
+
+		local okM, why = A.morph(model)
+		pcall(function() model:Destroy() end)
+		return okM, why
+	end
+
+	-- tidak pernah melempar error, jadi tombol tidak bisa "nyangkut"
+	function A.build(desc)
+		local ok, a, b = pcall(buildInner, desc)
+		if not ok then return false, A.short(a) end
+		return a, b
 	end
 
 	function A.reset()
