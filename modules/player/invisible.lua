@@ -51,6 +51,7 @@ return {order = 46, build = function(ctx, tab)
 		end
 		enabled = v
 	end)
+	ctx.player.bind("Toggle Invisible", function() toggle:Set(not toggle:Get()) end)
 	section:addLabel("Experimental: hides your character from other players. Turn it off before respawning. It may not work in every game.")
 
 	local charConn = LocalPlayer.CharacterAdded:Connect(function()

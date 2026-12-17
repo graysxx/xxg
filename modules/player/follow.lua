@@ -20,6 +20,7 @@ return {order = 70, build = function(ctx, tab)
 		enabled = v
 	end)
 	local slider = section:addSlider("Follow Distance (studs)", 8, 3, 40, function(v) followDist = v end)
+	ctx.player.bind("Toggle Follow Player", function() T.followToggle:Set(not T.followToggle:Get()) end)
 	table.insert(T.onClear, function() T.followToggle:Set(false) end)
 
 	local conn = RunService.Heartbeat:Connect(function(dt)

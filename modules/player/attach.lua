@@ -18,6 +18,7 @@ return {order = 60, build = function(ctx, tab)
 	local modeDrop = section:addDropdown("Position", {"Back", "Above", "Left", "Right"}, function(name) mode = name end)
 	modeDrop:Set("Back")
 	local slider = section:addSlider("Distance (studs)", 3, 1, 10, function(v) dist = v end)
+	ctx.player.bind("Toggle Attach to Player", function() T.attachToggle:Set(not T.attachToggle:Get()) end)
 	table.insert(T.onClear, function() T.attachToggle:Set(false) end)
 
 	local function offset()

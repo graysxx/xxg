@@ -72,6 +72,9 @@ return {order = 80, build = function(ctx, tab)
 	section:addButton("Exit Spectate", function()
 		if spectating then stop() end
 	end)
+	ctx.player.bind("Spectate Next Player", function() step(1) end)
+	ctx.player.bind("Spectate Previous Player", function() step(-1) end)
+	ctx.player.bind("Exit Spectate", function() if spectating then stop() end end)
 
 	local camConn = RunService.RenderStepped:Connect(function()
 		if not spectating then return end

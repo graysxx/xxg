@@ -13,7 +13,7 @@ return {order = 44, build = function(ctx, tab)
 	end
 
 	local section = tab:addSection("Airwalk")
-	section:addToggle("Enabled", false, function(v)
+	local toggle = section:addToggle("Enabled", false, function(v)
 		enabled = v
 		if not v then destroyPlatform() end
 	end)
@@ -21,6 +21,7 @@ return {order = 44, build = function(ctx, tab)
 		showPlatform = v
 		if platform then platform.Transparency = v and 0.6 or 1 end
 	end)
+	P.bind("Toggle Airwalk", function() toggle:Set(not toggle:Get()) end)
 	section:addLabel("Walk on thin air: an invisible platform follows you at the height where you turned it on. Hold E to raise it and Q to lower it. Only you see the platform; other players see you floating.")
 
 	local function feetOffset(h, root)

@@ -4,11 +4,12 @@ return {order = 20, build = function(ctx, tab)
 	local enabled, value = false, 50
 
 	local section = tab:addSection("Jump Power")
-	section:addToggle("Enabled", false, function(v)
+	local toggle = section:addToggle("Enabled", false, function(v)
 		enabled = v
 		if not v then P.restoreJump() end
 	end)
 	local slider = section:addSlider("Power", 50, 0, 300, function(v) value = v end)
+	P.bind("Toggle Jump Power", function() toggle:Set(not toggle:Get()) end)
 	section:addButton("Reset Jump Power", function()
 		slider:Set(50)
 		UI:notify("Jump Power reset", "success")

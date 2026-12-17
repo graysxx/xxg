@@ -22,4 +22,7 @@ return {order = 0, page = false, build = function(ctx)
 		local o = h and P.orig[h]
 		if o then h.UseJumpPower = o.UseJumpPower; h.JumpPower = o.JumpPower end
 	end
+	function P.bind(title, fn, default)
+		table.insert(ctx.keybinds, {title = title, default = default, callback = fn})
+	end
 end}

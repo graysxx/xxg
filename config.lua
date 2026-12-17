@@ -1,9 +1,11 @@
 return {
 	Title = "XXG",
 	Subtitle = "Control Panel",
-	Version = "v1.0.0",
+	Version = "v1.0",
 	Updated = "November 21, 2026",
+	News = "",
 	VersionURL = "",
+	VersionBase = "1.0",
 
 	TabOrder = {"dashboard", "vehicle", "games", "misc", "player", "avatar", "emotes", "settings"},
 

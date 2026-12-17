@@ -13,11 +13,12 @@ return {order = 40, build = function(ctx, tab)
 	end
 
 	local section = tab:addSection("Fly")
-	section:addToggle("Enabled", false, function(v)
+	local toggle = section:addToggle("Enabled", false, function(v)
 		enabled = v
 		if not v then stopFly() end
 	end)
 	local slider = section:addSlider("Speed", 50, 10, 300, function(v) speed = v end)
+	P.bind("Toggle Fly", function() toggle:Set(not toggle:Get()) end)
 	section:addButton("Reset Fly", function()
 		slider:Set(50)
 		UI:notify("Fly reset", "success")

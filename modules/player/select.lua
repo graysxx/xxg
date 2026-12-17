@@ -8,12 +8,12 @@ return {order = 50, build = function(ctx, tab)
 	end)
 	T.targetInfo = section:addInfo("Target", "None")
 
-	section:addButton("Clear Target", function()
+	local function clearTarget()
 		T.setTarget(nil)
 		UI:notify("Target cleared", "success")
-	end)
+	end
 
-	section:addButton("Teleport to Target", function()
+	local function teleport()
 		if not T.target then
 			UI:notify("Select a player first", "error")
 			return
@@ -29,7 +29,7 @@ return {order = 50, build = function(ctx, tab)
 		end
 		local tRoot = T.root()
 		if tRoot then
-			root.CFrame = tRoot.CFrame * CFrame.new(0, 0, 4) -- 4 studs behind
+			root.CFrame = tRoot.CFrame * CFrame.new(0, 0, 4) -- 4 studs di belakang target
 			UI:notify("Teleported to target", "success")
 		elseif T.lastKnown then
 			root.CFrame = T.lastKnown * CFrame.new(0, 0, 4)
@@ -37,5 +37,10 @@ return {order = 50, build = function(ctx, tab)
 		else
 			UI:notify("Target is too far (not loaded)", "error")
 		end
-	end)
+	end
+
+	section:addButton("Clear Target", clearTarget)
+	section:addButton("Teleport to Target", teleport)
+	ctx.player.bind("Teleport to Target", teleport)
+	ctx.player.bind("Clear Target", clearTarget)
 end}

@@ -13,5 +13,5 @@ return {order = 90, build = function(ctx, tab)
 		UI:notify("Character settings restored. Manual respawn works again", "success")
 	end)
 
-	section:addLabel("Reset removes the copied look instantly and shows your own avatar again, without respawning. Fix Character also re-enables death and respawn if the character ever gets stuck.")
+	section:addLabel("Reset removes the copied look and every item you added, and shows your own avatar again, without respawning. Fix Character also re-enables death and respawn if the character ever gets stuck.")
 end}

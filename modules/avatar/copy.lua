@@ -3,42 +3,68 @@ return {order = 10, build = function(ctx, tab)
 	local Players = game:GetService("Players")
 	local busy = false
 
+	local function findInServer(name)
+		local low = name:lower()
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.Name:lower() == low or p.DisplayName:lower() == low then return p end
+		end
+		return nil
+	end
+
 	local function copyFrom(text)
 		local name = tostring(text):gsub("[^%w_]", "")
 		if name == "" then
 			UI:notify("Enter a username", "error")
 			return
 		end
-		if busy then return end
+		if busy then
+			UI:notify("Still loading the previous avatar...", "info")
+			return
+		end
 		busy = true
+		UI:notify("Loading avatar...", "info")
 
-		local okId, userId = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
-		if not okId then
+		task.spawn(function()
+			local ok, err = pcall(function()
+				local desc, userId
+				-- pemain yang ada di server: pakai tampilan yang sedang dipakainya sekarang
+				local p = findInServer(name)
+				if p then
+					userId = p.UserId
+					local h = p.Character and p.Character:FindFirstChildWhichIsA("Humanoid")
+					if h then
+						local okD, d = pcall(function() return h:GetAppliedDescription() end)
+						if okD and d then desc = d end
+					end
+				end
+				if not desc then
+					if not userId then
+						local okId, id = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
+						if not okId then error("Player not found") end
+						userId = id
+					end
+					local okDesc, d = pcall(function() return Players:GetHumanoidDescriptionFromUserId(userId) end)
+					if not okDesc or not d then error("Failed to load avatar") end
+					desc = d
+				end
+				A.clearAdded()
+				A.desc = desc
+				local okB, why = A.build(desc, true)
+				if not okB then error(tostring(why)) end
+			end)
 			busy = false
-			UI:notify("Player not found: " .. A.short(userId), "error")
-			return
-		end
-		local okDesc, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(userId) end)
-		if not okDesc or not desc then
-			busy = false
-			UI:notify("Failed to load avatar: " .. A.short(desc), "error")
-			return
-		end
-
-		A.desc = desc
-		local ok, why = A.build(desc, true)
-		busy = false
-		if ok then
-			UI:notify("Avatar applied (only you see it)", "success")
-		else
-			UI:notify("Apply failed: " .. tostring(why), "error")
-		end
+			if ok then
+				UI:notify("Avatar applied (only you see it)", "success")
+			else
+				UI:notify("Apply failed: " .. A.short(err), "error")
+			end
+		end)
 	end
 
 	local section = tab:addSection("Copy Avatar")
 	local box = section:addTextBox("Username", "Enter username", function(text, enter)
-		if enter then copyFrom(text) end -- Enter = langsung terapkan
+		if enter then copyFrom(text) end -- Enter = langsung salin
 	end)
 	section:addButton("Apply Avatar", function() copyFrom(box:Get()) end)
-	section:addLabel("Applies another player's full avatar (body, head, face, hair, accessories, layered clothing, clothes) to your character. It happens in place, with no respawn. Only you can see it.")
+	section:addLabel("Copies a player's full avatar: body, height and proportions, head, face, hair, accessories, layered and classic clothing, and animations. If the player is in this server, what they are wearing right now is copied. Only you can see it.")
 end}

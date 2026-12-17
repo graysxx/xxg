@@ -4,7 +4,8 @@ return {order = 48, build = function(ctx, tab)
 	local enabled = false
 
 	local section = tab:addSection("Invincible")
-	section:addToggle("Enabled", false, function(v) enabled = v end)
+	local toggle = section:addToggle("Enabled", false, function(v) enabled = v end)
+	ctx.player.bind("Toggle Invincible", function() toggle:Set(not toggle:Get()) end)
 	section:addLabel("Keeps your health full after each hit. It cannot stop damage that kills you in a single hit, or anything the game's server applies on its own. Turn it off before you respawn manually.")
 
 	local conn = RunService.Heartbeat:Connect(function()

@@ -4,11 +4,12 @@ return {order = 10, build = function(ctx, tab)
 	local enabled, value = false, 16
 
 	local section = tab:addSection("Walk Speed")
-	section:addToggle("Enabled", false, function(v)
+	local toggle = section:addToggle("Enabled", false, function(v)
 		enabled = v
 		if not v then P.restoreWalk() end
 	end)
 	local slider = section:addSlider("Speed", 16, 0, 300, function(v) value = v end)
+	P.bind("Toggle Walk Speed", function() toggle:Set(not toggle:Get()) end)
 	section:addButton("Reset Walk Speed", function()
 		slider:Set(16)
 		UI:notify("Walk Speed reset", "success")

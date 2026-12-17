@@ -1,9 +1,16 @@
 return {order = 0, page = false, build = function(ctx)
 	local UI = ctx.UI
 	local Players = game:GetService("Players")
+	local Marketplace = game:GetService("MarketplaceService")
+	local AssetService = game:GetService("AssetService")
+	local InsertService = game:GetService("InsertService")
 	local LocalPlayer = Players.LocalPlayer
-	local A = {}
+	local A = {added = {}, listeners = {}, infoCache = {}, nameTried = {}}
 	ctx.avatar = A
+
+	local function set(obj, key, value)
+		pcall(function() obj[key] = value end)
+	end
 
 	function A.character() return LocalPlayer.Character end
 	function A.humanoid()
@@ -14,8 +21,10 @@ return {order = 0, page = false, build = function(ctx)
 		return (tostring(err):gsub("^.-:%d+:%s*", "")):sub(1, 70)
 	end
 
-	local function set(obj, key, value)
-		pcall(function() obj[key] = value end)
+	-- daftar pendengar: dipanggil tiap kali item dipasang / dilepas (dipakai daftar Equipped Items)
+	function A.onChange(fn) table.insert(A.listeners, fn) end
+	function A.changed()
+		for _, fn in ipairs(A.listeners) do task.spawn(fn) end
 	end
 
 	-- pulihkan pengaturan Humanoid ke normal (dipakai tombol Fix Character)
@@ -29,17 +38,39 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
-	-- A.original = avatar asli akunmu; A.desc = deskripsi kerja yang diedit (Copy / Equip mengubahnya)
+	-- A.original = avatar asli akunmu; A.desc = deskripsi kerja yang diedit
 	A.original, A.desc = nil, nil
 	task.spawn(function()
 		local ok, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(LocalPlayer.UserId) end)
 		if ok and desc then
 			A.original = desc
 			A.desc = desc:Clone()
+			A.changed()
 		end
 	end)
 
-	-- ===== skala badan: nilai asli rigmu diingat, skala avatar target dipasang lewat NumberValue Humanoid =====
+	-- ===== info item (nama, harga, tipe) =====
+	function A.info(id)
+		if A.infoCache[id] ~= nil then return A.infoCache[id] or nil end
+		local ok, info = pcall(function() return Marketplace:GetProductInfo(id, Enum.InfoType.Asset) end)
+		A.infoCache[id] = (ok and type(info) == "table") and info or false
+		return A.infoCache[id] or nil
+	end
+	function A.nameOf(id)
+		local i = A.infoCache[id]
+		if i then return i.Name end
+		return nil
+	end
+	function A.fetchNames(ids)
+		for _, id in ipairs(ids) do
+			if not A.nameTried[id] then
+				A.nameTried[id] = true
+				A.info(id)
+			end
+		end
+	end
+
+	-- ===== skala badan =====
 	local SCALE_VALUES = {
 		HeightScale = "BodyHeightScale", WidthScale = "BodyWidthScale", DepthScale = "BodyDepthScale",
 		HeadScale = "HeadScale", ProportionScale = "BodyProportionScale", BodyTypeScale = "BodyTypeScale",
@@ -76,7 +107,7 @@ return {order = 0, page = false, build = function(ctx)
 		end
 	end
 
-	-- ===== animasi: ganti Animation di script Animate, cadangan disimpan untuk Reset =====
+	-- ===== animasi =====
 	local ANIM_SETS = {
 		IdleAnimation = {"idle"}, WalkAnimation = {"walk"}, RunAnimation = {"run"}, JumpAnimation = {"jump"},
 		FallAnimation = {"fall"}, ClimbAnimation = {"climb"}, SwimAnimation = {"swim", "swimidle"},
@@ -89,15 +120,12 @@ return {order = 0, page = false, build = function(ctx)
 		set(animate, "Disabled", false)
 	end
 
-	local function loadAnims(id)
+	local function loadAssetObject(id)
 		local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
-		if not (ok and objs and objs[1]) then return nil end
-		local root, list = objs[1], {}
-		if root:IsA("Animation") then table.insert(list, root) end
-		for _, d in ipairs(root:GetDescendants()) do
-			if d:IsA("Animation") then table.insert(list, d) end
-		end
-		return list
+		if ok and objs and objs[1] then return objs[1] end
+		local ok2, model = pcall(function() return InsertService:LoadAsset(id) end)
+		if ok2 and model then return model end
+		return nil
 	end
 
 	local function applyAnimations(desc)
@@ -108,8 +136,15 @@ return {order = 0, page = false, build = function(ctx)
 		for field, folders in pairs(ANIM_SETS) do
 			local okv, id = pcall(function() return desc[field] end)
 			if okv and type(id) == "number" and id > 0 then
-				local list = loadAnims(id)
-				if list and #list > 0 then
+				local root = loadAssetObject(id)
+				local list = {}
+				if root then
+					if root:IsA("Animation") then table.insert(list, root) end
+					for _, d in ipairs(root:GetDescendants()) do
+						if d:IsA("Animation") then table.insert(list, d) end
+					end
+				end
+				if #list > 0 then
 					for _, fname in ipairs(folders) do
 						local folder = animate:FindFirstChild(fname)
 						if folder then
@@ -158,14 +193,15 @@ return {order = 0, page = false, build = function(ctx)
 		animBackup = {}
 	end
 
-	-- ===== avatar sebagai overlay: rig aslimu tidak pernah dihapus =====
+	-- ===== overlay avatar (rig aslimu tidak pernah dihapus) =====
 	local overlay
-	local hidden = {} -- [Instance] = {Transparency = nilai asli}
+	local hidden = {}     -- [Instance] = Transparency asli
+	local hairHidden = {} -- rambut bawaan yang disembunyikan karena user memasang rambut sendiri
 
 	local function hide(inst)
 		if hidden[inst] then return end
 		if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
-			hidden[inst] = {Transparency = inst.Transparency}
+			hidden[inst] = inst.Transparency
 			inst.Transparency = 1
 		end
 	end
@@ -175,19 +211,138 @@ return {order = 0, page = false, build = function(ctx)
 			pcall(function() overlay:Destroy() end)
 			overlay = nil
 		end
-		for inst, props in pairs(hidden) do
-			if inst.Parent then
-				for k, v in pairs(props) do set(inst, k, v) end
-			end
+		for inst, t in pairs(hidden) do
+			if inst.Parent then set(inst, "Transparency", t) end
 		end
 		table.clear(hidden)
 	end
 
-	-- kembalikan semuanya: overlay, skala badan, animasi
+	-- ===== aksesori buatan user (dilas sendiri; ditandai supaya tidak ikut disembunyikan) =====
+	local function bodyPart(name)
+		local c = A.character()
+		local p = (overlay and overlay:FindFirstChild(name)) or (c and c:FindFirstChild(name))
+		return (p and p:IsA("BasePart")) and p or nil
+	end
+
+	local function isWeld(d)
+		return d:IsA("Weld") or d:IsA("Motor6D") or d:IsA("WeldConstraint")
+	end
+
+	function A.attach(acc)
+		local c = A.character()
+		local handle = acc:FindFirstChild("Handle")
+		if not (c and handle) then return false end
+
+		local part0, c0, c1
+		for _, d in ipairs(handle:GetChildren()) do
+			if d:IsA("JointInstance") and d.Part0 then
+				local p = bodyPart(d.Part0.Name)
+				if p then part0, c0, c1 = p, d.C0, d.C1 end
+				break
+			end
+		end
+		if not part0 then
+			local hAtt = handle:FindFirstChildOfClass("Attachment")
+			if hAtt then
+				for _, container in ipairs({overlay, c}) do
+					if container then
+						for _, p in ipairs(container:GetChildren()) do
+							if p:IsA("BasePart") then
+								local a = p:FindFirstChild(hAtt.Name)
+								if a and a:IsA("Attachment") then
+									part0, c0, c1 = p, a.CFrame, hAtt.CFrame
+									break
+								end
+							end
+						end
+					end
+					if part0 then break end
+				end
+			end
+		end
+		if not part0 then
+			local layered = handle:FindFirstChildOfClass("WrapLayer") ~= nil
+			part0 = (layered and (bodyPart("LowerTorso") or bodyPart("Torso"))) or bodyPart("Head") or bodyPart("HumanoidRootPart")
+			c0, c1 = CFrame.new(), CFrame.new()
+		end
+		if not part0 then return false end
+
+		for _, d in ipairs(handle:GetChildren()) do
+			if isWeld(d) then d:Destroy() end
+		end
+		for _, d in ipairs(acc:GetDescendants()) do
+			if d:IsA("BasePart") then d.Anchored = false end
+		end
+		handle.Anchored = false
+		handle.CanCollide = false
+		handle.Massless = true
+		handle.Transparency = 0
+		acc:SetAttribute("XXG_Added", true)
+		acc.Parent = c
+		handle.CFrame = part0.CFrame * c0 * c1:Inverse()
+		local w = Instance.new("Weld")
+		w.Name = "AccessoryWeld"
+		w.Part0, w.Part1, w.C0, w.C1 = part0, handle, c0, c1
+		w.Parent = handle
+		return true
+	end
+
+	local function defaultHairs()
+		local out, c = {}, A.character()
+		for _, container in ipairs({c, overlay}) do
+			if container then
+				for _, acc in ipairs(container:GetChildren()) do
+					if acc:IsA("Accessory") and not acc:GetAttribute("XXG_Added") then
+						local isHair = false
+						pcall(function() isHair = acc.AccessoryType == Enum.AccessoryType.Hair end)
+						if isHair then table.insert(out, acc) end
+					end
+				end
+			end
+		end
+		return out
+	end
+
+	local function hasAddedHair()
+		for _, e in ipairs(A.added) do
+			if e.hair then return true end
+		end
+		return false
+	end
+
+	function A.hideDefaultHair()
+		for _, acc in ipairs(defaultHairs()) do
+			for _, d in ipairs(acc:GetDescendants()) do
+				if d:IsA("BasePart") and hairHidden[d] == nil then
+					hairHidden[d] = d.Transparency
+					d.Transparency = 1
+				end
+			end
+		end
+	end
+
+	function A.restoreHair()
+		for d, t in pairs(hairHidden) do
+			if d.Parent then set(d, "Transparency", t) end
+		end
+		table.clear(hairHidden)
+	end
+
+	function A.clearAdded()
+		for _, e in ipairs(A.added) do
+			pcall(function() e.inst:Destroy() end)
+		end
+		table.clear(A.added)
+		A.restoreHair()
+	end
+
+	-- kembalikan semuanya: item buatan user, overlay, skala badan, animasi
 	function A.clear()
+		A.clearAdded()
 		clearOverlay()
 		restoreScales()
 		restoreAnimations()
+		A.changed()
 	end
 
 	local function show(model)
@@ -196,7 +351,6 @@ return {order = 0, page = false, build = function(ctx)
 		if not root then return false, "no character" end
 		clearOverlay()
 
-		-- siapkan model: tanpa sendi sendiri, tidak berat, tidak bertabrakan
 		for _, d in ipairs(model:GetDescendants()) do
 			if d:IsA("Motor6D") then
 				d:Destroy()
@@ -217,7 +371,6 @@ return {order = 0, page = false, build = function(ctx)
 			set(mh, "HealthDisplayType", Enum.HumanoidHealthDisplayType.AlwaysOff)
 		end
 
-		-- las tiap bagian model ke bagian badanmu yang sama namanya, lalu sembunyikan bagian aslinya
 		for _, p in ipairs(model:GetChildren()) do
 			if p:IsA("BasePart") then
 				local target = c:FindFirstChild(p.Name)
@@ -237,9 +390,9 @@ return {order = 0, page = false, build = function(ctx)
 			end
 		end
 
-		-- aksesori asli disembunyikan (yang baru ikut di dalam model)
+		-- aksesori bawaan disembunyikan; yang ditambahkan user (XXG_Added) tetap terlihat
 		for _, acc in ipairs(c:GetChildren()) do
-			if acc:IsA("Accessory") then
+			if acc:IsA("Accessory") and not acc:GetAttribute("XXG_Added") then
 				for _, d in ipairs(acc:GetDescendants()) do
 					if d:IsA("BasePart") then hide(d) end
 				end
@@ -252,11 +405,23 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
+	-- pasang ulang aksesori user ke overlay yang baru
+	local function reattachAdded()
+		for i = #A.added, 1, -1 do
+			local e = A.added[i]
+			if e.inst and e.inst.Parent then
+				A.attach(e.inst)
+			else
+				table.remove(A.added, i)
+			end
+		end
+		if hasAddedHair() then A.hideDefaultHair() end
+	end
+
 	local function buildInner(desc, withAnim)
 		local h = A.humanoid()
 		if not (h and desc) then return false, "no character" end
 
-		-- minta model ke Roblox di thread terpisah dengan batas waktu 12 detik
 		local model, err, done = nil, nil, false
 		task.spawn(function()
 			local ok, res = pcall(function() return Players:CreateHumanoidModelFromDescription(desc, h.RigType) end)
@@ -268,7 +433,6 @@ return {order = 0, page = false, build = function(ctx)
 		if not done then return false, "timeout: Roblox did not return the avatar model" end
 		if not model then return false, "could not build avatar: " .. A.short(err) end
 
-		-- samakan skala badan rigmu dengan avatar target, tunggu rig menyesuaikan, baru las modelnya
 		applyScales(desc)
 		task.wait(0.3)
 		local okM, why = show(model)
@@ -276,8 +440,9 @@ return {order = 0, page = false, build = function(ctx)
 			pcall(function() model:Destroy() end)
 			return false, why
 		end
+		reattachAdded()
 
-		if withAnim then -- animasi dimuat di thread terpisah supaya tombol tidak menunggu
+		if withAnim then
 			task.spawn(function()
 				local okA, changed = pcall(applyAnimations, desc)
 				if okA and changed then
@@ -290,26 +455,208 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
-	-- tidak pernah melempar error, jadi tombol tidak bisa "nyangkut". withAnim = ikut menyalin animasi
+	-- tidak pernah melempar error. withAnim = ikut menyalin animasi
 	function A.build(desc, withAnim)
 		local ok, a, b = pcall(buildInner, desc, withAnim)
 		if not ok then return false, A.short(a) end
+		if a then A.changed() end
 		return a, b
 	end
 
-	-- reset instan: buang overlay, kembalikan skala & animasi aslimu, edit berikutnya mulai dari avatar asli
 	function A.reset()
 		A.clear()
 		if A.original then A.desc = A.original:Clone() end
+		A.changed()
 		return true
 	end
 
-	-- setelah respawn karakter lama sudah hilang
+	-- ===== memasang item =====
+	local ACCESSORY_TYPES = {
+		[8] = true, [41] = true, [42] = true, [43] = true, [44] = true, [45] = true, [46] = true, [47] = true,
+		[64] = true, [65] = true, [66] = true, [67] = true, [68] = true, [69] = true, [70] = true, [71] = true,
+		[72] = true, [76] = true, [77] = true,
+	}
+	local DESC_FIELDS = {
+		[2] = "GraphicTShirt", [11] = "Shirt", [12] = "Pants", [18] = "Face",
+		[17] = "Head", [79] = "Head", [27] = "Torso", [28] = "RightArm", [29] = "LeftArm", [30] = "LeftLeg", [31] = "RightLeg",
+	}
+	local OUTFIT_FIELDS = {
+		"Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg", "Face", "Shirt", "Pants", "GraphicTShirt",
+		"HeightScale", "WidthScale", "DepthScale", "HeadScale", "ProportionScale", "BodyTypeScale",
+	}
+	local FIELD_ORDER = {"Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg", "Face", "Shirt", "Pants", "GraphicTShirt"}
+	local FIELD_LABEL = {
+		Head = "Head", Torso = "Torso", LeftArm = "Left Arm", RightArm = "Right Arm", LeftLeg = "Left Leg",
+		RightLeg = "Right Leg", Face = "Face", Shirt = "Shirt", Pants = "Pants", GraphicTShirt = "T-Shirt",
+	}
+
+	function A.addAccessory(id, info)
+		local obj = loadAssetObject(id)
+		if not obj then return false, "failed to load item" end
+		local acc = obj:IsA("Accessory") and obj or obj:FindFirstChildWhichIsA("Accessory", true)
+		if not acc then
+			pcall(function() obj:Destroy() end)
+			return false, "this item is not an accessory"
+		end
+		acc.Parent = nil
+		if acc ~= obj then pcall(function() obj:Destroy() end) end
+
+		local isHair = false
+		pcall(function() isHair = acc.AccessoryType == Enum.AccessoryType.Hair end)
+		if isHair then -- rambut baru menggantikan rambut buatan user sebelumnya
+			for i = #A.added, 1, -1 do
+				if A.added[i].hair then
+					pcall(function() A.added[i].inst:Destroy() end)
+					table.remove(A.added, i)
+				end
+			end
+		end
+		if not A.attach(acc) then
+			pcall(function() acc:Destroy() end)
+			return false, "could not attach the item"
+		end
+		table.insert(A.added, {id = id, name = (info and info.Name) or tostring(id), inst = acc, hair = isHair})
+		if isHair then A.hideDefaultHair() end
+		A.changed()
+		return true
+	end
+
+	function A.equipBundle(id)
+		if not A.desc then return false, "avatar not loaded yet" end
+		local ok, details = pcall(function() return AssetService:GetBundleDetails(id) end)
+		if not ok or type(details) ~= "table" then return false, "item not found" end
+		local rebuild = false
+		for _, item in ipairs(details.Items or {}) do
+			if item.Type == "UserOutfit" then
+				local okO, od = pcall(function() return Players:GetHumanoidDescriptionFromOutfitId(item.Id) end)
+				if okO and od then
+					for _, f in ipairs(OUTFIT_FIELDS) do
+						pcall(function() A.desc[f] = od[f] end)
+					end
+					rebuild = true
+				end
+			elseif item.Type == "Asset" then
+				local info = A.info(item.Id)
+				local t = info and info.AssetTypeId
+				if t and DESC_FIELDS[t] then
+					A.desc[DESC_FIELDS[t]] = item.Id
+					rebuild = true
+				elseif t and ACCESSORY_TYPES[t] then
+					A.addAccessory(item.Id, info)
+				end
+			end
+		end
+		if rebuild then return A.build(A.desc) end
+		A.changed()
+		return true
+	end
+
+	function A.equipById(id)
+		local info = A.info(id)
+		if not info or not info.AssetTypeId then return A.equipBundle(id) end
+		local t = info.AssetTypeId
+		if DESC_FIELDS[t] then
+			if not A.desc then return false, "avatar not loaded yet" end
+			A.desc[DESC_FIELDS[t]] = id
+			return A.build(A.desc)
+		end
+		if ACCESSORY_TYPES[t] then return A.addAccessory(id, info) end
+		return false, "unsupported item type (" .. tostring(t) .. ")"
+	end
+
+	-- ===== daftar item yang sedang terpasang =====
+	function A.entries()
+		local list, d = {}, A.desc
+		if d then
+			for _, f in ipairs(FIELD_ORDER) do
+				local id = d[f]
+				if type(id) == "number" and id > 0 then
+					table.insert(list, {kind = "field", field = f, id = id, label = FIELD_LABEL[f]})
+				end
+			end
+			local ok, accs = pcall(function() return d:GetAccessories(true) end)
+			if ok and type(accs) == "table" then
+				for _, a in ipairs(accs) do
+					if type(a.AssetId) == "number" and a.AssetId > 0 then
+						local label = tostring(a.AccessoryType):gsub("^Enum%.AccessoryType%.", "")
+						table.insert(list, {kind = "desc_acc", id = a.AssetId, label = label})
+					end
+				end
+			end
+		end
+		for _, e in ipairs(A.added) do
+			table.insert(list, {kind = "added", id = e.id, entry = e, label = e.hair and "Hair (custom)" or "Custom accessory"})
+		end
+		return list
+	end
+
+	function A.removeEntry(e)
+		if e.kind == "added" then
+			for i, a in ipairs(A.added) do
+				if a == e.entry then
+					pcall(function() a.inst:Destroy() end)
+					table.remove(A.added, i)
+					if a.hair then A.restoreHair() end
+					break
+				end
+			end
+			A.changed()
+			return true
+		end
+		local d = A.desc
+		if not d then return false, "avatar not loaded yet" end
+		if e.kind == "field" then
+			d[e.field] = 0
+		elseif e.kind == "desc_acc" then
+			local ok, list = pcall(function() return d:GetAccessories(true) end)
+			if ok then
+				for i, a in ipairs(list) do
+					if a.AssetId == e.id then
+						table.remove(list, i)
+						break
+					end
+				end
+				pcall(function() d:SetAccessories(list, true) end)
+			end
+		end
+		return A.build(d)
+	end
+
+	function A.removeAll()
+		A.clearAdded()
+		local d = A.desc
+		if d then
+			for _, f in ipairs(FIELD_ORDER) do d[f] = 0 end
+			pcall(function() d:SetAccessories({}, true) end)
+			return A.build(d)
+		end
+		A.changed()
+		return true
+	end
+
+	-- hanya aksesori buatan user; rambut dan item bawaan avatar tidak disentuh
+	function A.removeAddedAccessories()
+		local n = 0
+		for i = #A.added, 1, -1 do
+			local a = A.added[i]
+			if not a.hair then
+				pcall(function() a.inst:Destroy() end)
+				table.remove(A.added, i)
+				n = n + 1
+			end
+		end
+		if n > 0 then A.changed() end
+		return n
+	end
+
 	local charConn = LocalPlayer.CharacterAdded:Connect(function()
 		overlay = nil
 		origScales = nil
 		animBackup = {}
 		table.clear(hidden)
+		table.clear(hairHidden)
+		table.clear(A.added)
+		A.changed()
 	end)
 
 	ctx.modules["avatar.core"] = {

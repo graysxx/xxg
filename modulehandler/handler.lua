@@ -90,7 +90,7 @@ return function(env)
 	table.sort(wanted)
 	assert(table.find(wanted, "config.lua"), "config.lua not found in repository")
 	for i, path in ipairs(wanted) do
-		progress(6 + (i - 1) / #wanted * 54, "Downloading " .. path)
+		progress(6 + (i - 1) / #wanted * 54, "Downloading files (" .. i .. "/" .. #wanted .. ")")
 		preload(path)
 	end
 	progress(60, "Files downloaded")
@@ -148,6 +148,17 @@ return function(env)
 
 	progress(64, "Creating window")
 	log("Creating window")
+	progress(63, "Checking for updates")
+	local okU, info = pcall(function()
+		return import("modulehandler/updates.lua")(env, Cfg.VersionBase)
+	end)
+	if okU and type(info) == "table" then
+		Cfg.Version = info.version or Cfg.Version
+		Cfg.Updated = info.updated or Cfg.Updated
+		Cfg.News = info.news or Cfg.News
+	else
+		log("Updates failed: " .. tostring(info))
+	end
 	local UI = L.library.new(Cfg.Title, Cfg.Subtitle, Cfg.Version)
 	UI:setBackgroundTransparency((D.Transparency or 40) / 100)
 
@@ -155,6 +166,9 @@ return function(env)
 		UI = UI, Theme = UI.Theme, Cfg = Cfg, dyn = dynText, import = import,
 		modules = {}, keybinds = {}, shared = {},
 	}
+
+	ctx.ready = {}
+	function ctx.onReady(fn) table.insert(ctx.ready, fn) end
 
 	-- ===== Read Modules / Create Tabs =====
 	local tabFiles = {}
@@ -215,7 +229,7 @@ return function(env)
 	local done = 0
 	for _, tab in ipairs(plan) do
 		for _, mod in ipairs(tab.list) do
-			progress(66 + done / math.max(total, 1) * 31, "Loading " .. tab.folder .. "/" .. mod.name)
+			progress(66 + done / math.max(total, 1) * 31, "Loading " .. tab.title)
 			log("Module " .. mod.path)
 			local ok, err = pcall(function()
 				mod.build(ctx, (mod.page ~= false) and getTab(tab.title) or nil)
@@ -223,11 +237,15 @@ return function(env)
 			if not ok then
 				log("Module " .. mod.path .. " FAILED: " .. tostring(err))
 				warn("[ControlPanel] " .. mod.path .. " gagal: " .. tostring(err))
-				UI:notify("Failed to load module: " .. mod.name, "error")
+				UI:notify("A module failed to load (see xxg-log.txt)", "error")
 			end
 			done = done + 1
 			task.wait()
 		end
+	end
+	for _, fn in ipairs(ctx.ready) do
+		local ok, err = pcall(fn)
+		if not ok then log("onReady FAILED: " .. tostring(err)) end
 	end
 	if firstPage then UI:SelectPage(firstPage) end
 
