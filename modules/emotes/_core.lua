@@ -69,10 +69,16 @@ return {order = 0, page = false, build = function(ctx)
 		if E.refreshFavorites then task.defer(E.refreshFavorites) end
 	end
 
+	function E.select(id, name)
+		E.selected = {id = id, name = name}
+		if E.onSelect then task.spawn(E.onSelect, id, name) end
+	end
+
 	function E.addEntry(grid, id, name)
-		local _, paint = grid:Add(E.thumb(id), name, function() E.play(id, name) end, {
+		local _, paint = grid:Add(E.thumb(id), name, function() E.select(id, name) end, {
 			on = E.isFav(id),
 			onToggle = function(state) setFavorite(id, name, state) end,
+			play = function() E.play(id, name) end, -- ▶ memutar di karakter aslimu
 		})
 		if paint then
 			painters[id] = painters[id] or {}

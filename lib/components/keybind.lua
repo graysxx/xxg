@@ -1,17 +1,11 @@
 return function(L)
-	local Players, UserInputService, TweenService, RunService, TextService = L.Players, L.UserInputService, L.TweenService, L.RunService, L.TextService
-	local LocalPlayer = L.LocalPlayer
-	local Theme, ThemePresets, ThemeOrder, THEME_KEYS = L.Theme, L.ThemePresets, L.ThemeOrder, L.THEME_KEYS
-	local create, tween, apply, corner, stroke, padding, listLayout, newLabel = L.create, L.tween, L.apply, L.corner, L.stroke, L.padding, L.listLayout, L.newLabel
-	local surface, colorKey, accentGradient, accentOutline, panelBg = L.surface, L.colorKey, L.accentGradient, L.accentOutline, L.panelBg
-	local makeIcon, popCard, makeDraggable, windowButton = L.makeIcon, L.popCard, L.makeDraggable, L.windowButton
-	local AUTO_Y, HOVER_SCALE = L.AUTO_Y, L.HOVER_SCALE
-	local MIN_W, MIN_H, MINI_BAR_H, MINIMIZED_H = L.MIN_W, L.MIN_H, L.MINI_BAR_H, L.MINIMIZED_H
-	local CHIP_PAD, CHIP_ICON, CHIP_GAP = L.CHIP_PAD, L.CHIP_ICON, L.CHIP_GAP
-	local library, page, section = L.library, L.page, L.section
-	local Surfaces, themeHooks, S = L.Surfaces, L.themeHooks, L.S
-	local newRow = L.newRow
+	local UserInputService = L.UserInputService
+	local Theme = L.Theme
+	local create, corner, stroke, newLabel = L.create, L.corner, L.stroke, L.newLabel
+	local section, newRow = L.section, L.newRow
 
+	-- Klik tombol = mode memilih. Tombol keyboard = pasang, Esc = batal, Backspace/Delete atau klik kanan = None.
+	-- Klik di luar tombol atau diam 8 detik = batal. Mode memilih selalu dibersihkan, jadi keybind lain tidak ikut terkunci.
 	function section:addKeybind(title, default, callback, changedCallback, respectProcessed)
 		local lib = self.library
 		local key = default
@@ -24,39 +18,64 @@ return function(L)
 			Text = key and key.Name or "None", Parent = row,
 		}, {corner(6), stroke(Theme.AccentLine)})
 
-		-- callback
+		local function label() btn.Text = key and key.Name or "None" end
+
 		lib:connect(UserInputService.InputBegan, function(input, processed)
 			if lib.listening then return end
 			if respectProcessed and processed then return end
-			if key and input.KeyCode == key and callback then
-				task.spawn(callback)
-			end
+			if key and input.KeyCode == key and callback then task.spawn(callback) end
 		end)
 
+		local listenConn, token, cancelledAt = nil, 0, 0
+		local function stop()
+			token = token + 1
+			if listenConn then listenConn:Disconnect(); listenConn = nil end
+			lib.listening = false
+			label()
+		end
+		local function assign(newKey)
+			key = newKey
+			label()
+			if changedCallback then task.spawn(changedCallback, {KeyCode = newKey or Enum.KeyCode.Unknown}) end
+		end
+
 		btn.MouseButton1Click:Connect(function()
-			if lib.listening then return end
+			if lib.listening or os.clock() - cancelledAt < 0.25 then return end
 			lib.listening = true
 			btn.Text = "..."
-			local conn
-			conn = UserInputService.InputBegan:Connect(function(input)
-				if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-				conn:Disconnect()
-				if input.KeyCode == Enum.KeyCode.Escape then
-					btn.Text = key and key.Name or "None"
-				else
-					key = input.KeyCode
-					btn.Text = key.Name
-					if changedCallback then task.spawn(changedCallback, input) end
+			token = token + 1
+			local mine = token
+			listenConn = UserInputService.InputBegan:Connect(function(input)
+				local t = input.UserInputType
+				if t == Enum.UserInputType.Keyboard then
+					local code = input.KeyCode
+					stop()
+					if code == Enum.KeyCode.Escape then return end
+					if code == Enum.KeyCode.Backspace or code == Enum.KeyCode.Delete then
+						assign(nil)
+					else
+						assign(code)
+					end
+				elseif t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+					cancelledAt = os.clock() -- klik di luar tombol membatalkan
+					stop()
 				end
-				task.defer(function() lib.listening = false end)
 			end)
+			task.delay(8, function()
+				if token == mine and lib.listening then stop() end
+			end)
+		end)
+
+		btn.MouseButton2Click:Connect(function() -- klik kanan = langsung None
+			if lib.listening then return end
+			assign(nil)
 		end)
 
 		local api = {Instance = row}
 		function api:Set(newKey, silent)
 			key = newKey
-			btn.Text = key and key.Name or "None"
-			if not silent and changedCallback then task.spawn(changedCallback, {KeyCode = key}) end
+			label()
+			if not silent and changedCallback then task.spawn(changedCallback, {KeyCode = key or Enum.KeyCode.Unknown}) end
 		end
 		return api
 	end

@@ -1,4 +1,4 @@
-return {order = 15, build = function(ctx, tab)
+return {order = 12, build = function(ctx, tab)
 	local UI, A = ctx.UI, ctx.avatar
 	local GuiService = game:GetService("GuiService")
 	local Marketplace = game:GetService("MarketplaceService")
@@ -17,14 +17,20 @@ return {order = 15, build = function(ctx, tab)
 	local busy = false
 	local show
 
-	local section = tab:addSection("Item Preview")
-	local box = section:addTextBox("Item ID", "Enter item ID", function(text, enter)
+	-- kolom pencarian selalu ada; kartu preview hanya muncul kalau ada item yang dipilih
+	local find = tab:addSection("Find Item")
+	local box = find:addTextBox("Item ID", "Enter item ID", function(text, enter)
 		if enter and show then show(text) end -- Enter = langsung tampilkan
 	end)
-	local grid = section:addGrid(150, 120, 140, false)
-	local infoType = section:addInfo("Type", "-")
-	local infoPrice = section:addInfo("Price", "-")
-	local infoBy = section:addInfo("Creator", "-")
+	find:addButton("Preview Item", function() show(box:Get()) end)
+
+	local card = tab:addSection("Item Preview")
+	local grid = card:addGrid(142, 150, 128, false, {imgSize = 84, gap = 10, center = true})
+	local detail = card:addLabel("")
+	local function setCardVisible(v)
+		if card.setVisible then card:setVisible(v) end
+	end
+	setCardVisible(false)
 
 	show = function(text)
 		local id = type(text) == "number" and text or tonumber((tostring(text):gsub("%D", "")))
@@ -33,8 +39,6 @@ return {order = 15, build = function(ctx, tab)
 			return
 		end
 		task.spawn(function()
-			grid:Clear()
-			grid:SetStatus("Loading...")
 			local info = A.info(id)
 			local bundle = false
 			if not info then
@@ -47,39 +51,34 @@ return {order = 15, build = function(ctx, tab)
 				end
 			end
 			if not info then
-				grid:SetStatus("Item not found")
-				current = nil
+				UI:notify("Item not found", "error")
 				return
 			end
 			current = {id = id, bundle = bundle, info = info}
-			local image = bundle and ("rbxthumb://type=BundleThumbnail&id=" .. id .. "&w=150&h=150")
-				or ("rbxthumb://type=Asset&id=" .. id .. "&w=150&h=150")
+			local image = bundle and ("rbxthumb://type=BundleThumbnail&id=" .. id .. "&w=420&h=420")
+				or ("rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420")
 			grid:Clear()
 			grid:Add(image, tostring(info.Name or id))
-			grid:SetStatus("")
-			infoType:Set(bundle and "Bundle" or TYPE_NAMES[info.AssetTypeId] or ("Type " .. tostring(info.AssetTypeId)))
-			local price = info.PriceInRobux
+			local price
+			local p = info.PriceInRobux
 			if info.IsForSale == false then
-				infoPrice:Set("Off sale")
-			elseif type(price) == "number" and price > 0 then
-				infoPrice:Set("R$ " .. price)
+				price = "Off sale"
+			elseif type(p) == "number" and p > 0 then
+				price = "R$ " .. p
 			elseif info.IsForSale then
-				infoPrice:Set("Free")
+				price = "Free"
 			else
-				infoPrice:Set("-")
+				price = "-"
 			end
-			infoBy:Set(info.Creator and tostring(info.Creator.Name) or "-")
+			local kind = bundle and "Bundle" or TYPE_NAMES[info.AssetTypeId] or ("Type " .. tostring(info.AssetTypeId))
+			detail.Text = kind .. "  •  " .. price .. "  •  by " .. (info.Creator and tostring(info.Creator.Name) or "-")
+			setCardVisible(true)
 		end)
 	end
 	A.previewItem = show
 
-	section:addButton("Preview Item", function() show(box:Get()) end)
-
-	section:addButton("View Item", function()
-		if not current then
-			UI:notify("Preview an item first", "error")
-			return
-		end
+	card:addButton("View Item", function()
+		if not current then return end
 		local url = (current.bundle and "https://www.roblox.com/bundles/" or "https://www.roblox.com/catalog/") .. current.id
 		local ok = pcall(function() GuiService:OpenBrowserWindow(url) end)
 		if not ok then
@@ -91,30 +90,23 @@ return {order = 15, build = function(ctx, tab)
 		end
 	end)
 
-	section:addButton("Try On / Equip", function()
-		if not current then
-			UI:notify("Preview an item first", "error")
-			return
-		end
-		if busy then return end
+	card:addButton("Try On / Equip", function()
+		if not current or busy then return end
 		busy = true
-		local id = current.id
+		local id, name = current.id, current.info.Name or current.id
 		task.spawn(function()
 			local ok, why = A.equipById(id)
 			busy = false
 			if ok then
-				UI:notify("Equipped: " .. tostring(current and current.info.Name or id):sub(1, 30), "success")
+				UI:notify("Equipped: " .. tostring(name):sub(1, 30), "success")
 			else
 				UI:notify("Equip failed: " .. tostring(why), "error")
 			end
 		end)
 	end)
 
-	section:addButton("Buy Item", function()
-		if not current then
-			UI:notify("Preview an item first", "error")
-			return
-		end
+	card:addButton("Buy Item", function()
+		if not current then return end
 		local ok = pcall(function()
 			if current.bundle then
 				Marketplace:PromptBundlePurchase(LocalPlayer, current.id)
@@ -125,5 +117,8 @@ return {order = 15, build = function(ctx, tab)
 		if not ok then UI:notify("Could not open the purchase dialog", "error") end
 	end)
 
-	section:addLabel("Shows any catalog item (use the ID from the item page URL). Try On / Equip puts it on your avatar. Buy Item opens Roblox's own purchase dialog.")
+	card:addButton("Close Preview", function()
+		current = nil
+		setCardVisible(false)
+	end)
 end}

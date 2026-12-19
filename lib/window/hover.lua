@@ -21,10 +21,6 @@ return function(L)
 
 	local function setHover(h, hot)
 		local quad = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		if h.scale then
-			local ti = hot and TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out) or quad
-			TweenService:Create(h.scale, ti, {Scale = hot and HOVER_SCALE or 1}):Play()
-		end
 		TweenService:Create(h.bg, quad, {BackgroundColor3 = hot and Theme.PanelHover or Theme.Panel}):Play()
 		if h.stroke then TweenService:Create(h.stroke, quad, {Color = hot and Theme.AccentLine or Theme.Border}):Play() end
 	end

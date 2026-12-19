@@ -36,7 +36,7 @@ return function(L)
 
 		local box = create("TextBox", {
 			Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12,
-			TextColor3 = Theme.Text, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.65,
+			TextColor3 = Theme.Text, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 1,
 			ClearTextOnFocus = false, TextEditable = false, Text = tostring(value) .. suffix, ZIndex = 3, Parent = track,
 		})
 		local hit = create("TextButton", {

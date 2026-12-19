@@ -26,9 +26,7 @@ return function(L)
 		}, {corner(7)})
 
 		local function knobColor()
-			local a = Theme.Accent
-			local light = 0.299 * a.R + 0.587 * a.G + 0.114 * a.B > 0.75
-			return (active and light) and Theme.Background or Theme.Text
+			return Color3.new(1, 1, 1)
 		end
 		local function render(animate)
 			apply(track, {BackgroundColor3 = active and Theme.Accent or Theme.TrackOff}, animate)

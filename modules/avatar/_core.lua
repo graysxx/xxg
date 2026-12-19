@@ -1,6 +1,7 @@
 return {order = 0, page = false, build = function(ctx)
 	local UI = ctx.UI
 	local Players = game:GetService("Players")
+	local RunService = game:GetService("RunService")
 	local Marketplace = game:GetService("MarketplaceService")
 	local AssetService = game:GetService("AssetService")
 	local InsertService = game:GetService("InsertService")
@@ -21,13 +22,11 @@ return {order = 0, page = false, build = function(ctx)
 		return (tostring(err):gsub("^.-:%d+:%s*", "")):sub(1, 70)
 	end
 
-	-- daftar pendengar: dipanggil tiap kali item dipasang / dilepas (dipakai daftar Equipped Items)
 	function A.onChange(fn) table.insert(A.listeners, fn) end
 	function A.changed()
 		for _, fn in ipairs(A.listeners) do task.spawn(fn) end
 	end
 
-	-- pulihkan pengaturan Humanoid ke normal (dipakai tombol Fix Character)
 	function A.fix()
 		local h = A.humanoid()
 		if not h then return false end
@@ -49,7 +48,7 @@ return {order = 0, page = false, build = function(ctx)
 		end
 	end)
 
-	-- ===== info item (nama, harga, tipe) =====
+	-- ===== info item =====
 	function A.info(id)
 		if A.infoCache[id] ~= nil then return A.infoCache[id] or nil end
 		local ok, info = pcall(function() return Marketplace:GetProductInfo(id, Enum.InfoType.Asset) end)
@@ -70,48 +69,39 @@ return {order = 0, page = false, build = function(ctx)
 		end
 	end
 
-	-- ===== skala badan =====
-	local SCALE_VALUES = {
-		HeightScale = "BodyHeightScale", WidthScale = "BodyWidthScale", DepthScale = "BodyDepthScale",
-		HeadScale = "HeadScale", ProportionScale = "BodyProportionScale", BodyTypeScale = "BodyTypeScale",
-	}
-	local origScales = nil
-
-	local function captureScales()
-		local h = A.humanoid()
-		if not h or origScales then return end
-		origScales = {}
-		for _, valueName in pairs(SCALE_VALUES) do
-			local nv = h:FindFirstChild(valueName)
-			if nv and nv:IsA("NumberValue") then origScales[valueName] = nv.Value end
-		end
+	local function loadAssetObject(id)
+		local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+		if ok and objs and objs[1] then return objs[1] end
+		local ok2, model = pcall(function() return InsertService:LoadAsset(id) end)
+		if ok2 and model then return model end
+		return nil
 	end
+	A.loadAssetObject = loadAssetObject
 
-	local function applyScales(desc)
-		local h = A.humanoid()
-		if not h then return end
-		captureScales()
-		for field, valueName in pairs(SCALE_VALUES) do
-			local nv = h:FindFirstChild(valueName)
-			local okv, v = pcall(function() return desc[field] end)
-			if nv and nv:IsA("NumberValue") and okv and type(v) == "number" then nv.Value = v end
+	-- ===== penggerak overlay: sendi model mengikuti sendi rig asli (proporsi model tetap miliknya sendiri) =====
+	local function makeDriver(rig, overlayModel)
+		local ours = {}
+		for _, d in ipairs(rig:GetDescendants()) do
+			if d:IsA("Motor6D") and not d:IsDescendantOf(overlayModel) then ours[d.Name] = d end
 		end
-	end
-
-	local function restoreScales()
-		local h = A.humanoid()
-		if not (h and origScales) then return end
-		for valueName, v in pairs(origScales) do
-			local nv = h:FindFirstChild(valueName)
-			if nv then nv.Value = v end
+		local list = {}
+		for _, m in ipairs(overlayModel:GetDescendants()) do
+			if m:IsA("Motor6D") and ours[m.Name] then table.insert(list, {ours[m.Name], m}) end
 		end
+		return RunService.RenderStepped:Connect(function()
+			for _, pr in ipairs(list) do pr[2].Transform = pr[1].Transform end
+		end)
 	end
 
 	-- ===== animasi =====
-	local ANIM_SETS = {
-		IdleAnimation = {"idle"}, WalkAnimation = {"walk"}, RunAnimation = {"run"}, JumpAnimation = {"jump"},
-		FallAnimation = {"fall"}, ClimbAnimation = {"climb"}, SwimAnimation = {"swim", "swimidle"},
+	local ANIM_FOLDERS = {
+		Idle = {"idle"}, Walk = {"walk"}, Run = {"run"}, Jump = {"jump"}, Fall = {"fall"}, Climb = {"climb"}, Swim = {"swim", "swimidle"},
 	}
+	local DESC_ANIM = {
+		IdleAnimation = "Idle", WalkAnimation = "Walk", RunAnimation = "Run", JumpAnimation = "Jump",
+		FallAnimation = "Fall", ClimbAnimation = "Climb", SwimAnimation = "Swim",
+	}
+	A.CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim", "Other"}
 	local animBackup = {}
 
 	local function reloadAnimate(animate)
@@ -120,12 +110,63 @@ return {order = 0, page = false, build = function(ctx)
 		set(animate, "Disabled", false)
 	end
 
-	local function loadAssetObject(id)
-		local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
-		if ok and objs and objs[1] then return objs[1] end
-		local ok2, model = pcall(function() return InsertService:LoadAsset(id) end)
-		if ok2 and model then return model end
-		return nil
+	function A.loadAnimations(id)
+		local root = loadAssetObject(id)
+		local list = {}
+		if root then
+			if root:IsA("Animation") then table.insert(list, root) end
+			for _, d in ipairs(root:GetDescendants()) do
+				if d:IsA("Animation") then table.insert(list, d) end
+			end
+		end
+		return list
+	end
+
+	-- ganti animasi satu kategori di script Animate (tanpa reload); true kalau berubah
+	local function applyAnimId(animate, cat, id)
+		local folders = ANIM_FOLDERS[cat]
+		if not folders then return false end
+		local list = A.loadAnimations(id)
+		if #list == 0 then return false end
+		local changed = false
+		for _, fname in ipairs(folders) do
+			local folder = animate:FindFirstChild(fname)
+			if folder then
+				local chosen = {}
+				for _, a in ipairs(list) do
+					local isIdle = a.Name:lower():find("idle") ~= nil
+					if fname == "swimidle" then
+						if isIdle then table.insert(chosen, a) end
+					elseif fname == "swim" then
+						if not isIdle then table.insert(chosen, a) end
+					else
+						table.insert(chosen, a)
+					end
+				end
+				if #chosen > 0 then
+					if not animBackup[fname] then
+						animBackup[fname] = {}
+						for _, ch in ipairs(folder:GetChildren()) do table.insert(animBackup[fname], ch:Clone()) end
+					end
+					for _, ch in ipairs(folder:GetChildren()) do ch:Destroy() end
+					for _, a in ipairs(chosen) do a:Clone().Parent = folder end
+					changed = true
+				end
+			end
+		end
+		return changed
+	end
+
+	function A.applyCategory(cat, id)
+		local c = A.character()
+		local animate = c and c:FindFirstChild("Animate")
+		if not animate then return false, "this game does not use the default Animate script" end
+		local ok, changed = pcall(applyAnimId, animate, cat, id)
+		if ok and changed then
+			reloadAnimate(animate)
+			return true
+		end
+		return false, "could not load that animation"
 	end
 
 	local function applyAnimations(desc)
@@ -133,44 +174,10 @@ return {order = 0, page = false, build = function(ctx)
 		local animate = c and c:FindFirstChild("Animate")
 		if not animate then return false end
 		local changed = false
-		for field, folders in pairs(ANIM_SETS) do
+		for field, cat in pairs(DESC_ANIM) do
 			local okv, id = pcall(function() return desc[field] end)
 			if okv and type(id) == "number" and id > 0 then
-				local root = loadAssetObject(id)
-				local list = {}
-				if root then
-					if root:IsA("Animation") then table.insert(list, root) end
-					for _, d in ipairs(root:GetDescendants()) do
-						if d:IsA("Animation") then table.insert(list, d) end
-					end
-				end
-				if #list > 0 then
-					for _, fname in ipairs(folders) do
-						local folder = animate:FindFirstChild(fname)
-						if folder then
-							local chosen = {}
-							for _, a in ipairs(list) do
-								local isIdle = a.Name:lower():find("idle") ~= nil
-								if fname == "swimidle" then
-									if isIdle then table.insert(chosen, a) end
-								elseif fname == "swim" then
-									if not isIdle then table.insert(chosen, a) end
-								else
-									table.insert(chosen, a)
-								end
-							end
-							if #chosen > 0 then
-								if not animBackup[fname] then
-									animBackup[fname] = {}
-									for _, ch in ipairs(folder:GetChildren()) do table.insert(animBackup[fname], ch:Clone()) end
-								end
-								for _, ch in ipairs(folder:GetChildren()) do ch:Destroy() end
-								for _, a in ipairs(chosen) do a:Clone().Parent = folder end
-								changed = true
-							end
-						end
-					end
-				end
+				if applyAnimId(animate, cat, id) then changed = true end
 			end
 		end
 		if changed then reloadAnimate(animate) end
@@ -192,11 +199,12 @@ return {order = 0, page = false, build = function(ctx)
 		end
 		animBackup = {}
 	end
+	A.resetAnimations = restoreAnimations
 
 	-- ===== overlay avatar (rig aslimu tidak pernah dihapus) =====
-	local overlay
-	local hidden = {}     -- [Instance] = Transparency asli
-	local hairHidden = {} -- rambut bawaan yang disembunyikan karena user memasang rambut sendiri
+	local overlay, overlayDriver
+	local hidden = {}
+	local hairHidden = {}
 
 	local function hide(inst)
 		if hidden[inst] then return end
@@ -207,6 +215,7 @@ return {order = 0, page = false, build = function(ctx)
 	end
 
 	local function clearOverlay()
+		if overlayDriver then overlayDriver:Disconnect(); overlayDriver = nil end
 		if overlay then
 			pcall(function() overlay:Destroy() end)
 			overlay = nil
@@ -217,15 +226,41 @@ return {order = 0, page = false, build = function(ctx)
 		table.clear(hidden)
 	end
 
-	-- ===== aksesori buatan user (dilas sendiri; ditandai supaya tidak ikut disembunyikan) =====
+	-- ===== aksesori buatan user: dilas ke bagian badan dan diskalakan sesuai proporsi avatar =====
 	local function bodyPart(name)
 		local c = A.character()
 		local p = (overlay and overlay:FindFirstChild(name)) or (c and c:FindFirstChild(name))
 		return (p and p:IsA("BasePart")) and p or nil
 	end
 
-	local function isWeld(d)
-		return d:IsA("Weld") or d:IsA("Motor6D") or d:IsA("WeldConstraint")
+	-- faktor skala (kepala, badan) dari deskripsi yang sedang dipakai
+	function A.scales()
+		local d = A.desc
+		if not d then return 1, 1 end
+		local function g(field)
+			local ok, v = pcall(function() return d[field] end)
+			if ok and type(v) == "number" and v > 0 then return v end
+			return 1
+		end
+		return g("HeadScale"), (g("HeightScale") + g("WidthScale") + g("DepthScale")) / 3
+	end
+
+	local function scaleAccessory(acc, f)
+		for _, d in ipairs(acc:GetDescendants()) do
+			if d:IsA("BasePart") then
+				local o = d:GetAttribute("XXG_Size") or d.Size
+				d:SetAttribute("XXG_Size", o)
+				d.Size = o * f
+			elseif d:IsA("SpecialMesh") then
+				local o = d:GetAttribute("XXG_Scale") or d.Scale
+				d:SetAttribute("XXG_Scale", o)
+				d.Scale = o * f
+			elseif d:IsA("Attachment") then
+				local o = d:GetAttribute("XXG_Pos") or d.Position
+				d:SetAttribute("XXG_Pos", o)
+				d.Position = o * f
+			end
+		end
 	end
 
 	function A.attach(acc)
@@ -233,47 +268,56 @@ return {order = 0, page = false, build = function(ctx)
 		local handle = acc:FindFirstChild("Handle")
 		if not (c and handle) then return false end
 
-		local part0, c0, c1
+		local part0, bodyAtt, joint
 		for _, d in ipairs(handle:GetChildren()) do
 			if d:IsA("JointInstance") and d.Part0 then
 				local p = bodyPart(d.Part0.Name)
-				if p then part0, c0, c1 = p, d.C0, d.C1 end
+				if p then part0, joint = p, d end
 				break
 			end
 		end
-		if not part0 then
-			local hAtt = handle:FindFirstChildOfClass("Attachment")
-			if hAtt then
-				for _, container in ipairs({overlay, c}) do
-					if container then
-						for _, p in ipairs(container:GetChildren()) do
-							if p:IsA("BasePart") then
-								local a = p:FindFirstChild(hAtt.Name)
-								if a and a:IsA("Attachment") then
-									part0, c0, c1 = p, a.CFrame, hAtt.CFrame
-									break
-								end
+		local hAtt = handle:FindFirstChildOfClass("Attachment")
+		if not part0 and hAtt then
+			for _, container in ipairs({overlay, c}) do
+				if container then
+					for _, p in ipairs(container:GetChildren()) do
+						if p:IsA("BasePart") then
+							local a = p:FindFirstChild(hAtt.Name)
+							if a and a:IsA("Attachment") then
+								part0, bodyAtt = p, a
+								break
 							end
 						end
 					end
-					if part0 then break end
 				end
+				if part0 then break end
 			end
 		end
 		if not part0 then
 			local layered = handle:FindFirstChildOfClass("WrapLayer") ~= nil
 			part0 = (layered and (bodyPart("LowerTorso") or bodyPart("Torso"))) or bodyPart("Head") or bodyPart("HumanoidRootPart")
-			c0, c1 = CFrame.new(), CFrame.new()
 		end
 		if not part0 then return false end
 
+		local c0, c1
+		if joint then
+			c0, c1 = joint.C0, joint.C1
+		else
+			local headF, bodyF = A.scales()
+			scaleAccessory(acc, part0.Name == "Head" and headF or bodyF) -- ikut proporsi avatar
+			if bodyAtt and hAtt then
+				c0, c1 = bodyAtt.CFrame, hAtt.CFrame
+			else
+				c0, c1 = CFrame.new(), CFrame.new()
+			end
+		end
+
 		for _, d in ipairs(handle:GetChildren()) do
-			if isWeld(d) then d:Destroy() end
+			if d:IsA("Weld") or d:IsA("Motor6D") or d:IsA("WeldConstraint") then d:Destroy() end
 		end
 		for _, d in ipairs(acc:GetDescendants()) do
 			if d:IsA("BasePart") then d.Anchored = false end
 		end
-		handle.Anchored = false
 		handle.CanCollide = false
 		handle.Massless = true
 		handle.Transparency = 0
@@ -336,25 +380,28 @@ return {order = 0, page = false, build = function(ctx)
 		A.restoreHair()
 	end
 
-	-- kembalikan semuanya: item buatan user, overlay, skala badan, animasi
 	function A.clear()
 		A.clearAdded()
 		clearOverlay()
-		restoreScales()
 		restoreAnimations()
 		A.changed()
 	end
 
+	local function feetOffset(hum, r)
+		if hum.RigType == Enum.HumanoidRigType.R6 then return 3 end
+		return hum.HipHeight + r.Size.Y / 2
+	end
+
+	-- pasang model avatar sebagai overlay: sendi model sendiri dipertahankan, jadi proporsi & tinggi mengikuti avatar target
 	local function show(model)
-		local c = A.character()
+		local c, h = A.character(), A.humanoid()
 		local root = c and c:FindFirstChild("HumanoidRootPart")
-		if not root then return false, "no character" end
+		local mroot = model:FindFirstChild("HumanoidRootPart")
+		if not (root and h and mroot) then return false, "avatar model is incomplete" end
 		clearOverlay()
 
 		for _, d in ipairs(model:GetDescendants()) do
-			if d:IsA("Motor6D") then
-				d:Destroy()
-			elseif d:IsA("BasePart") then
+			if d:IsA("BasePart") then
 				d.Anchored = false
 				set(d, "CanCollide", false)
 				set(d, "CanTouch", false)
@@ -371,29 +418,24 @@ return {order = 0, page = false, build = function(ctx)
 			set(mh, "HealthDisplayType", Enum.HumanoidHealthDisplayType.AlwaysOff)
 		end
 
-		for _, p in ipairs(model:GetChildren()) do
-			if p:IsA("BasePart") then
-				local target = c:FindFirstChild(p.Name)
-				if not (target and target:IsA("BasePart")) then target = root end
-				p.CFrame = target.CFrame
-				local w = Instance.new("Weld")
-				w.Name = "XXG_Weld"
-				w.Part0, w.Part1 = target, p
-				w.C0, w.C1 = CFrame.new(), CFrame.new()
-				w.Parent = p
-				if target ~= root then
-					hide(target)
-					for _, d in ipairs(target:GetChildren()) do
-						if d:IsA("Decal") or d:IsA("Texture") then hide(d) end
-					end
-				end
-			end
-		end
+		-- kaki model berdiri di tanah yang sama dengan kakimu, berapa pun tingginya
+		local dy = feetOffset(mh or h, mroot) - feetOffset(h, root)
+		mroot.CFrame = root.CFrame * CFrame.new(0, dy, 0)
+		local w = Instance.new("Weld")
+		w.Name = "XXG_Weld"
+		w.Part0, w.Part1 = root, mroot
+		w.C0, w.C1 = CFrame.new(0, dy, 0), CFrame.new()
+		w.Parent = mroot
 
-		-- aksesori bawaan disembunyikan; yang ditambahkan user (XXG_Added) tetap terlihat
-		for _, acc in ipairs(c:GetChildren()) do
-			if acc:IsA("Accessory") and not acc:GetAttribute("XXG_Added") then
-				for _, d in ipairs(acc:GetDescendants()) do
+		-- sembunyikan tubuh dan aksesori bawaan rigmu (aksesori buatan user tetap terlihat)
+		for _, p in ipairs(c:GetChildren()) do
+			if p:IsA("BasePart") and p ~= root then
+				hide(p)
+				for _, d in ipairs(p:GetChildren()) do
+					if d:IsA("Decal") or d:IsA("Texture") then hide(d) end
+				end
+			elseif p:IsA("Accessory") and not p:GetAttribute("XXG_Added") then
+				for _, d in ipairs(p:GetDescendants()) do
 					if d:IsA("BasePart") then hide(d) end
 				end
 			end
@@ -402,10 +444,10 @@ return {order = 0, page = false, build = function(ctx)
 		model.Name = "XXG_Avatar"
 		model.Parent = c
 		overlay = model
+		overlayDriver = makeDriver(c, model)
 		return true
 	end
 
-	-- pasang ulang aksesori user ke overlay yang baru
 	local function reattachAdded()
 		for i = #A.added, 1, -1 do
 			local e = A.added[i]
@@ -433,8 +475,6 @@ return {order = 0, page = false, build = function(ctx)
 		if not done then return false, "timeout: Roblox did not return the avatar model" end
 		if not model then return false, "could not build avatar: " .. A.short(err) end
 
-		applyScales(desc)
-		task.wait(0.3)
 		local okM, why = show(model)
 		if not okM then
 			pcall(function() model:Destroy() end)
@@ -455,7 +495,6 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
-	-- tidak pernah melempar error. withAnim = ikut menyalin animasi
 	function A.build(desc, withAnim)
 		local ok, a, b = pcall(buildInner, desc, withAnim)
 		if not ok then return false, A.short(a) end
@@ -468,6 +507,41 @@ return {order = 0, page = false, build = function(ctx)
 		if A.original then A.desc = A.original:Clone() end
 		A.changed()
 		return true
+	end
+
+	-- ===== pratinjau: klon avatar terkini (termasuk overlay & item) untuk ViewportFrame =====
+	function A.cloneRig()
+		local c = A.character()
+		if not c then return nil end
+		local was = c.Archivable
+		c.Archivable = true
+		local ok, clone = pcall(function() return c:Clone() end)
+		c.Archivable = was
+		if not ok or not clone then return nil end
+		for _, d in ipairs(clone:GetDescendants()) do
+			if d:IsA("LuaSourceContainer") or d:IsA("Sound") then d:Destroy() end
+		end
+		local root = clone:FindFirstChild("HumanoidRootPart")
+		if root then root.Anchored = true end
+		clone:PivotTo(CFrame.new(0, 0, 0))
+		local ov = clone:FindFirstChild("XXG_Avatar")
+		return clone, ov and makeDriver(clone, ov) or nil
+	end
+
+	-- siapkan viewport dengan klon avatar terbaru; mengembalikan Animator-nya
+	function A.preparePreview(vp)
+		vp:Clear()
+		local rig, driver = A.cloneRig()
+		if not rig then
+			vp:SetStatus("No character to preview")
+			return nil
+		end
+		vp._driver = driver
+		vp:SetStatus("")
+		vp:SetModel(rig)
+		local hum = rig:FindFirstChildWhichIsA("Humanoid")
+		if not hum then return nil end
+		return hum:FindFirstChildWhichIsA("Animator") or Instance.new("Animator", hum)
 	end
 
 	-- ===== memasang item =====
@@ -489,6 +563,42 @@ return {order = 0, page = false, build = function(ctx)
 		Head = "Head", Torso = "Torso", LeftArm = "Left Arm", RightArm = "Right Arm", LeftLeg = "Left Leg",
 		RightLeg = "Right Leg", Face = "Face", Shirt = "Shirt", Pants = "Pants", GraphicTShirt = "T-Shirt",
 	}
+
+	-- daftar item, tiap item hanya sekali (duplikat id digabung)
+	function A.entries()
+		local list, seen, d = {}, {}, A.desc
+		local function push(e)
+			if seen[e.id] then return end
+			seen[e.id] = true
+			table.insert(list, e)
+		end
+		if d then
+			for _, f in ipairs(FIELD_ORDER) do
+				local id = d[f]
+				if type(id) == "number" and id > 0 then push({kind = "field", field = f, id = id, label = FIELD_LABEL[f]}) end
+			end
+			local ok, accs = pcall(function() return d:GetAccessories(true) end)
+			if ok and type(accs) == "table" then
+				for _, a in ipairs(accs) do
+					if type(a.AssetId) == "number" and a.AssetId > 0 then
+						local label = tostring(a.AccessoryType):gsub("^Enum%.AccessoryType%.", "")
+						push({kind = "desc_acc", id = a.AssetId, label = label})
+					end
+				end
+			end
+		end
+		for _, e in ipairs(A.added) do
+			push({kind = "added", id = e.id, entry = e, label = e.hair and "Hair (custom)" or "Custom accessory"})
+		end
+		return list
+	end
+
+	function A.isEquipped(id)
+		for _, e in ipairs(A.entries()) do
+			if e.id == id then return true end
+		end
+		return false
+	end
 
 	function A.addAccessory(id, info)
 		local obj = loadAssetObject(id)
@@ -531,7 +641,7 @@ return {order = 0, page = false, build = function(ctx)
 				local okO, od = pcall(function() return Players:GetHumanoidDescriptionFromOutfitId(item.Id) end)
 				if okO and od then
 					for _, f in ipairs(OUTFIT_FIELDS) do
-						pcall(function() A.desc[f] = od[f] end)
+						pcall(function() A.desc[f] = od[f] end) -- termasuk skala badan bundle
 					end
 					rebuild = true
 				end
@@ -541,7 +651,7 @@ return {order = 0, page = false, build = function(ctx)
 				if t and DESC_FIELDS[t] then
 					A.desc[DESC_FIELDS[t]] = item.Id
 					rebuild = true
-				elseif t and ACCESSORY_TYPES[t] then
+				elseif t and ACCESSORY_TYPES[t] and not A.isEquipped(item.Id) then
 					A.addAccessory(item.Id, info)
 				end
 			end
@@ -552,6 +662,7 @@ return {order = 0, page = false, build = function(ctx)
 	end
 
 	function A.equipById(id)
+		if A.isEquipped(id) then return false, "already equipped" end
 		local info = A.info(id)
 		if not info or not info.AssetTypeId then return A.equipBundle(id) end
 		local t = info.AssetTypeId
@@ -562,32 +673,6 @@ return {order = 0, page = false, build = function(ctx)
 		end
 		if ACCESSORY_TYPES[t] then return A.addAccessory(id, info) end
 		return false, "unsupported item type (" .. tostring(t) .. ")"
-	end
-
-	-- ===== daftar item yang sedang terpasang =====
-	function A.entries()
-		local list, d = {}, A.desc
-		if d then
-			for _, f in ipairs(FIELD_ORDER) do
-				local id = d[f]
-				if type(id) == "number" and id > 0 then
-					table.insert(list, {kind = "field", field = f, id = id, label = FIELD_LABEL[f]})
-				end
-			end
-			local ok, accs = pcall(function() return d:GetAccessories(true) end)
-			if ok and type(accs) == "table" then
-				for _, a in ipairs(accs) do
-					if type(a.AssetId) == "number" and a.AssetId > 0 then
-						local label = tostring(a.AccessoryType):gsub("^Enum%.AccessoryType%.", "")
-						table.insert(list, {kind = "desc_acc", id = a.AssetId, label = label})
-					end
-				end
-			end
-		end
-		for _, e in ipairs(A.added) do
-			table.insert(list, {kind = "added", id = e.id, entry = e, label = e.hair and "Hair (custom)" or "Custom accessory"})
-		end
-		return list
 	end
 
 	function A.removeEntry(e)
@@ -610,11 +695,8 @@ return {order = 0, page = false, build = function(ctx)
 		elseif e.kind == "desc_acc" then
 			local ok, list = pcall(function() return d:GetAccessories(true) end)
 			if ok then
-				for i, a in ipairs(list) do
-					if a.AssetId == e.id then
-						table.remove(list, i)
-						break
-					end
+				for i = #list, 1, -1 do
+					if list[i].AssetId == e.id then table.remove(list, i) end
 				end
 				pcall(function() d:SetAccessories(list, true) end)
 			end
@@ -634,7 +716,6 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
-	-- hanya aksesori buatan user; rambut dan item bawaan avatar tidak disentuh
 	function A.removeAddedAccessories()
 		local n = 0
 		for i = #A.added, 1, -1 do
@@ -650,8 +731,8 @@ return {order = 0, page = false, build = function(ctx)
 	end
 
 	local charConn = LocalPlayer.CharacterAdded:Connect(function()
+		if overlayDriver then overlayDriver:Disconnect(); overlayDriver = nil end
 		overlay = nil
-		origScales = nil
 		animBackup = {}
 		table.clear(hidden)
 		table.clear(hairHidden)

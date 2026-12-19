@@ -250,7 +250,7 @@ return function(env)
 	if firstPage then UI:SelectPage(firstPage) end
 
 	progress(98, "Applying theme")
-	UI:setTheme(D.Theme or "White")
+	UI:setTheme(D.Theme or "Violet")
 
 	UI.OnClose = function()
 		for _, m in pairs(ctx.modules) do

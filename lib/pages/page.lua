@@ -66,7 +66,7 @@ return function(L)
 			AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			Visible = false,
 			Parent = lib.body,
-		}, {listLayout(10), padding(7, 7, 11, 7)})
+		}, {listLayout(L.GAP), padding(10, 10, 16, 10)})
 
 		local self = setmetatable({
 			library = lib, button = button, container = container, sections = {}, _order = 0,
@@ -90,7 +90,7 @@ return function(L)
 			Name = "Flow", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundTransparency = 1,
 			LayoutOrder = 1000000, Parent = container,
 		}, {create("UIListLayout", {
-			SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10),
+			SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, L.GAP),
 			FillDirection = Enum.FillDirection.Horizontal,
 		})})
 		container:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self._dirty = true end)

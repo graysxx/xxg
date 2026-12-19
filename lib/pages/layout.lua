@@ -13,6 +13,7 @@ return function(L)
 	local newRow = L.newRow
 
 	local function measureOf(it, inv)
+		if it.frame.Visible == false then return 0 end
 		local m = it.measure
 		if typeof(m) == "Instance" then return m.AbsoluteSize.Y * (inv or 1) end
 		return m or 0
@@ -28,7 +29,7 @@ return function(L)
 			for c = 1, #self.columns do colH[c] = 0 end
 			for _, other in ipairs(self.flowItems) do
 				for c, col in ipairs(self.columns) do
-					if other.frame.Parent == col then colH[c] = colH[c] + math.max(measureOf(other), 60) + 10 end
+					if other.frame.Parent == col then colH[c] = colH[c] + math.max(measureOf(other), 60) + L.GAP end
 				end
 			end
 			local best = 1
@@ -55,9 +56,9 @@ return function(L)
 		for c = 1, n do
 			self.columns[c] = create("Frame", {
 				Name = "Col" .. c, LayoutOrder = c,
-				Size = UDim2.new(1 / n, -(10 * (n - 1)) / n, 0, 0), AutomaticSize = AUTO_Y,
+				Size = UDim2.new(1 / n, -(L.GAP * (n - 1)) / n, 0, 0), AutomaticSize = AUTO_Y,
 				BackgroundTransparency = 1, Parent = self.flow,
-			}, {listLayout(10)})
+			}, {listLayout(L.GAP)})
 		end
 		local colH = {}
 		for c = 1, n do colH[c] = 0 end
@@ -68,7 +69,7 @@ return function(L)
 			end
 			it.frame.LayoutOrder = i
 			it.frame.Parent = self.columns[c]
-			colH[c] = colH[c] + math.max(heights[i], 60) + 10
+			colH[c] = colH[c] + math.max(heights[i], 60) + L.GAP
 		end
 		self._dirty = true
 	end
@@ -107,7 +108,7 @@ return function(L)
 					sum = sum + h
 				end
 			end
-			sum = sum + 10 * math.max(#list - 1, 0)
+			sum = sum + L.GAP * math.max(#list - 1, 0)
 			natural[c], lists[c] = sum, list
 			target = math.max(target, sum)
 		end

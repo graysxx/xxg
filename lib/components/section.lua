@@ -60,5 +60,11 @@ return function(L)
 			if color then val.TextColor3 = color end
 		end}
 	end
+
+	function section:setVisible(v)
+		if self.card then self.card.Visible = v end
+		self.page._dirty = true
+	end
+
 	L.newRow = newRow
 end

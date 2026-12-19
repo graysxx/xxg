@@ -3,5 +3,5 @@ return {
 	"window/create", "window/controls", "window/mini", "window/state", "window/theming", "window/notify", "window/hover",
 	"pages/page", "pages/layout", "pages/dashboard",
 	"components/section", "components/button", "components/textbox", "components/toggle", "components/slider",
-	"components/keybind", "components/dropdown", "components/swatches", "components/colorpicker", "components/grid",
+	"components/keybind", "components/dropdown", "components/swatches", "components/colorpicker", "components/grid", "components/viewport",
 }

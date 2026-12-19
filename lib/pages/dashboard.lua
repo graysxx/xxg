@@ -30,7 +30,7 @@ return function(L)
 	-- defs: {{Key, Title, Color, Value, Status, StatusColor}
 	function page:addStats(defs)
 		local n = #defs
-		local GAP, CELL_H = 10, 84
+		local GAP, CELL_H = 14, 84
 		local grid = create("Frame", {
 			Name = "Stats", Size = UDim2.new(1, 0, 0, CELL_H), BackgroundTransparency = 1,
 			LayoutOrder = self:_next(), Parent = self.container,
@@ -145,17 +145,17 @@ return function(L)
 		local card, pop, bg = popCard(self.container, "News")
 		local content = create("Frame", {
 			Name = "Content", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundTransparency = 1, Parent = pop,
-		}, {padding(12, 12, 12, 12), listLayout(8)})
+		}, {padding(14, 14, 14, 14), listLayout(10)})
 
 		local head = create("Frame", {Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = 0, Parent = content})
 		makeIcon("news", head, Theme.Accent, 14).Position = UDim2.new(0, 0, 0.5, -7)
 		newLabel({Text = title or "What's New", Position = UDim2.new(0, 22, 0, 0), Size = UDim2.new(0.6, -22, 1, 0), Font = Enum.Font.GothamBold, TextSize = 13, Parent = head})
 
-		for i, item in ipairs(items or {}) do
+		local function makeEntry(item, order, parent)
 			local isNews = (item.Kind == "news")
 			local entry = create("Frame", {
-				Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, LayoutOrder = i,
-				BackgroundColor3 = Theme.Card, BorderSizePixel = 0, Parent = content,
+				Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, LayoutOrder = order,
+				BackgroundColor3 = Theme.Card, BorderSizePixel = 0, Parent = parent,
 			}, {corner(8), padding(10, 10, 10, 10), listLayout(5)})
 			surface(entry, 0.5)
 
@@ -176,6 +176,34 @@ return function(L)
 				TextSize = 13, LayoutOrder = 2, Parent = entry})
 			newLabel({Text = item.Text or "", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, TextWrapped = true,
 				TextYAlignment = Enum.TextYAlignment.Top, TextSize = 11, TextColor3 = Theme.Muted, LayoutOrder = 3, Parent = entry})
+			return entry
+		end
+
+		items = items or {}
+		if items[1] then makeEntry(items[1], 1, content) end -- hanya satu update ditampilkan
+
+		if #items > 1 then -- sisanya dilipat di dalam tumpukan yang bisa dibuka
+			local older = create("Frame", {
+				Name = "Older", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AUTO_Y, BackgroundTransparency = 1,
+				LayoutOrder = 3, Visible = false, Parent = content,
+			}, {listLayout(10)})
+			for i = 2, #items do makeEntry(items[i], i, older) end
+
+			local open = false
+			local toggle = create("TextButton", {
+				Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 2, BackgroundColor3 = Theme.Card, BorderSizePixel = 0,
+				AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = Theme.SubText, Text = "", Parent = content,
+			}, {corner(8), stroke(Theme.Border, 0.4)})
+			surface(toggle, 0.5)
+			local function setText()
+				toggle.Text = open and "Hide older updates  ▴" or ("Older updates (" .. (#items - 1) .. ")  ▾")
+			end
+			toggle.MouseButton1Click:Connect(function()
+				open = not open
+				older.Visible = open
+				setText()
+			end)
+			setText()
 		end
 
 		self.library:_registerHover(card, bg, self, pop)

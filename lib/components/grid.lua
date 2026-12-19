@@ -1,19 +1,17 @@
 return function(L)
-	local Players, UserInputService, TweenService, RunService, TextService = L.Players, L.UserInputService, L.TweenService, L.RunService, L.TextService
-	local LocalPlayer = L.LocalPlayer
-	local Theme, ThemePresets, ThemeOrder, THEME_KEYS = L.Theme, L.ThemePresets, L.ThemeOrder, L.THEME_KEYS
-	local create, tween, apply, corner, stroke, padding, listLayout, newLabel = L.create, L.tween, L.apply, L.corner, L.stroke, L.padding, L.listLayout, L.newLabel
-	local surface, colorKey, accentGradient, accentOutline, panelBg = L.surface, L.colorKey, L.accentGradient, L.accentOutline, L.panelBg
-	local makeIcon, popCard, makeDraggable, windowButton = L.makeIcon, L.popCard, L.makeDraggable, L.windowButton
-	local AUTO_Y, HOVER_SCALE = L.AUTO_Y, L.HOVER_SCALE
-	local MIN_W, MIN_H, MINI_BAR_H, MINIMIZED_H = L.MIN_W, L.MIN_H, L.MINI_BAR_H, L.MINIMIZED_H
-	local CHIP_PAD, CHIP_ICON, CHIP_GAP = L.CHIP_PAD, L.CHIP_ICON, L.CHIP_GAP
-	local library, page, section = L.library, L.page, L.section
-	local Surfaces, themeHooks, S = L.Surfaces, L.themeHooks, L.S
-	local newRow = L.newRow
+	local Theme = L.Theme
+	local create, tween, corner, stroke, newLabel = L.create, L.tween, L.corner, L.stroke, L.newLabel
+	local section, newRow = L.section, L.newRow
 
-	function section:addGrid(height, cellW, cellH, fill)
+	-- Daftar kotak (grid) berisi gambar + teks, bisa di-scroll.
+	-- height = tinggi minimum; fill (default true) = grid memanjang mengisi sisa tinggi card
+	-- opts = {imgSize = 60, gap = 8}: ukuran gambar dan jarak gambar ke teks
+	-- api:Clear() / api:Add(imageUrl, teks, onClick, fav) -> ImageLabel, paint / api:SetStatus(teks)
+	-- fav (opsional) = {on, onToggle = fn(state), play = fn()}: bintang favorit di kanan atas, tombol putar di kiri atas
+	function section:addGrid(height, cellW, cellH, fill, opts)
 		cellW, cellH = cellW or 84, cellH or 104
+		opts = opts or {}
+		local imgSize, gap = opts.imgSize or 60, opts.gap or 8
 		local baseHeight = height or 220
 		local row = newRow(self, baseHeight, "Frame", {Name = "Grid", ClipsDescendants = true})
 		local scroll = create("ScrollingFrame", {
@@ -22,8 +20,8 @@ return function(L)
 			CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y, Parent = row,
 		}, {create("UIGridLayout", {
-			CellSize = UDim2.fromOffset(cellW, cellH), CellPadding = UDim2.fromOffset(6, 6),
-			SortOrder = Enum.SortOrder.LayoutOrder,
+			CellSize = UDim2.fromOffset(cellW, cellH), CellPadding = UDim2.fromOffset(8, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = opts.center and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left,
 		})})
 		local status = newLabel({
 			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(1, -24, 0, 40),
@@ -39,7 +37,6 @@ return function(L)
 			end
 		end
 
-		local lib = self.library
 		local count = 0
 		local api = {Instance = row}
 
@@ -63,11 +60,12 @@ return function(L)
 				BorderSizePixel = 0, LayoutOrder = count, Parent = scroll,
 			}, {corner(8), stroke(Theme.Border, 0.4)})
 			local img = create("ImageLabel", {
-				BackgroundTransparency = 1, Position = UDim2.new(0.5, -30, 0, 6), Size = UDim2.fromOffset(60, 60),
+				BackgroundTransparency = 1, Position = UDim2.new(0.5, -imgSize / 2, 0, 8), Size = UDim2.fromOffset(imgSize, imgSize),
 				Image = image or "", ScaleType = Enum.ScaleType.Fit, Parent = cell,
 			})
+			local textY = 8 + imgSize + gap
 			newLabel({
-				Text = text or "", Position = UDim2.new(0, 4, 0, 68), Size = UDim2.new(1, -8, 0, cellH - 72),
+				Text = text or "", Position = UDim2.new(0, 4, 0, textY), Size = UDim2.new(1, -8, 0, math.max(cellH - textY - 4, 14)),
 				TextSize = 10, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd,
 				TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Top, Parent = cell,
 			})
@@ -79,25 +77,36 @@ return function(L)
 
 			local paint
 			if fav then
-				local on = fav.on and true or false
-				local btn = create("TextButton", {
-					Name = "Fav", AutoButtonColor = false, BackgroundTransparency = 1, Text = "★",
-					Font = Enum.Font.GothamBold, TextSize = 17, Position = UDim2.new(1, -24, 0, 2),
-					Size = UDim2.fromOffset(22, 22), ZIndex = 3, Parent = cell,
-				})
-				btn:SetAttribute("NoTheme", true) 
-				paint = function(state)
-					if not cell.Parent then return false end 
-					on = state and true or false
-					btn.Text = on and "★" or "☆"
-					btn.TextColor3 = on and Color3.fromRGB(251, 191, 36) or Theme.Muted
-					return true
+				if fav.play then -- tombol putar di kiri atas
+					local pbtn = create("TextButton", {
+						Name = "Play", AutoButtonColor = false, BackgroundTransparency = 1, Text = "▶",
+						Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Theme.Accent,
+						Position = UDim2.new(0, 3, 0, 2), Size = UDim2.fromOffset(22, 22), ZIndex = 3, Parent = cell,
+					})
+					pbtn:SetAttribute("NoTheme", true)
+					pbtn.MouseButton1Click:Connect(function() task.spawn(fav.play) end)
 				end
-				paint(on)
-				btn.MouseButton1Click:Connect(function()
-					paint(not on)
-					if fav.onToggle then task.spawn(fav.onToggle, on) end
-				end)
+				if fav.onToggle then
+					local on = fav.on and true or false
+					local btn = create("TextButton", {
+						Name = "Fav", AutoButtonColor = false, BackgroundTransparency = 1, Text = "★",
+						Font = Enum.Font.GothamBold, TextSize = 17, Position = UDim2.new(1, -24, 0, 2),
+						Size = UDim2.fromOffset(22, 22), ZIndex = 3, Parent = cell,
+					})
+					btn:SetAttribute("NoTheme", true)
+					paint = function(state)
+						if not cell.Parent then return false end
+						on = state and true or false
+						btn.Text = on and "★" or "☆"
+						btn.TextColor3 = on and Color3.fromRGB(251, 191, 36) or Theme.Muted
+						return true
+					end
+					paint(on)
+					btn.MouseButton1Click:Connect(function()
+						paint(not on)
+						task.spawn(fav.onToggle, on)
+					end)
+				end
 			end
 			return img, paint
 		end
