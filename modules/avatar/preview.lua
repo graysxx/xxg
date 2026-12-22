@@ -46,8 +46,8 @@ return {order = 12, build = function(ctx, tab)
 				if ok and type(b) == "table" then
 					info, bundle = b, true
 				else
-					local okD, d = pcall(function() return AssetService:GetBundleDetails(id) end)
-					if okD and type(d) == "table" then info, bundle = {Name = d.Name}, true end
+					local d = A.bundleDetails(id)
+					if d then info, bundle = {Name = d.Name}, true end
 				end
 			end
 			if not info then

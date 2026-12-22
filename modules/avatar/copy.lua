@@ -2,6 +2,7 @@ return {order = 10, build = function(ctx, tab)
 	local UI, A = ctx.UI, ctx.avatar
 	local Players = game:GetService("Players")
 	local busy = false
+	local ANIM_FIELDS = {"IdleAnimation", "WalkAnimation", "RunAnimation", "JumpAnimation", "FallAnimation", "ClimbAnimation", "SwimAnimation"}
 
 	local function findInServer(name)
 		local low = name:lower()
@@ -9,6 +10,14 @@ return {order = 10, build = function(ctx, tab)
 			if p.Name:lower() == low or p.DisplayName:lower() == low then return p end
 		end
 		return nil
+	end
+
+	local function hasAnimations(d)
+		for _, f in ipairs(ANIM_FIELDS) do
+			local ok, v = pcall(function() return d[f] end)
+			if ok and type(v) == "number" and v > 0 then return true end
+		end
+		return false
 	end
 
 	local function copyFrom(text)
@@ -37,15 +46,27 @@ return {order = 10, build = function(ctx, tab)
 						if okD and d then desc = d end
 					end
 				end
-				if not desc then
-					if not userId then
-						local okId, id = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
-						if not okId then error("Player not found") end
-						userId = id
+				if not userId then
+					local okId, id = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
+					if not okId then error("Player not found") end
+					userId = id
+				end
+				local account
+				local function accountDesc()
+					if account == nil then
+						local okA, d = pcall(function() return Players:GetHumanoidDescriptionFromUserId(userId) end)
+						account = (okA and d) or false
 					end
-					local okDesc, d = pcall(function() return Players:GetHumanoidDescriptionFromUserId(userId) end)
-					if not okDesc or not d then error("Failed to load avatar") end
-					desc = d
+					return account or nil
+				end
+				if not desc then desc = accountDesc() end
+				if not desc then error("Failed to load avatar") end
+				-- deskripsi yang sedang dipakai sering tidak memuat animasi: ambil dari avatar akunnya
+				if not hasAnimations(desc) then
+					local ad = accountDesc()
+					if ad then
+						for _, f in ipairs(ANIM_FIELDS) do pcall(function() desc[f] = ad[f] end) end
+					end
 				end
 				A.clearAdded()
 				A.desc = desc

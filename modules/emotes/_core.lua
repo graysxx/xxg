@@ -3,6 +3,7 @@ return {order = 0, page = false, build = function(ctx)
 	local Players = game:GetService("Players")
 	local RunService = game:GetService("RunService")
 	local HttpService = game:GetService("HttpService")
+	local ContentProvider = game:GetService("ContentProvider")
 	local LocalPlayer = Players.LocalPlayer
 
 	local E = {opts = {keepMoving = false, loopEmote = false, speed = 1}, favList = {}}
@@ -69,6 +70,7 @@ return {order = 0, page = false, build = function(ctx)
 		if E.refreshFavorites then task.defer(E.refreshFavorites) end
 	end
 
+	-- klik emote = pilih & pratinjau (E.onSelect); tombol ▶ = putar di karakter aslimu
 	function E.select(id, name)
 		E.selected = {id = id, name = name}
 		if E.onSelect then task.spawn(E.onSelect, id, name) end
@@ -78,7 +80,7 @@ return {order = 0, page = false, build = function(ctx)
 		local _, paint = grid:Add(E.thumb(id), name, function() E.select(id, name) end, {
 			on = E.isFav(id),
 			onToggle = function(state) setFavorite(id, name, state) end,
-			play = function() E.play(id, name) end, -- ▶ memutar di karakter aslimu
+			play = function() E.play(id, name) end,
 		})
 		if paint then
 			painters[id] = painters[id] or {}
@@ -92,10 +94,9 @@ return {order = 0, page = false, build = function(ctx)
 			or p == Enum.AnimationPriority.Action3 or p == Enum.AnimationPriority.Action4
 	end
 
-	local function movingOrAirborne(h)
-		local st = h:GetState()
-		return h.MoveDirection.Magnitude > 0.1
-			or st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall
+	-- hanya berjalan atau mulai loncat yang menghentikan emote (jatuh biasa tidak)
+	local function moving(h)
+		return h.MoveDirection.Magnitude > 0.1 or h:GetState() == Enum.HumanoidStateType.Jumping
 	end
 
 	function E.stop()
@@ -120,15 +121,13 @@ return {order = 0, page = false, build = function(ctx)
 		if activeTrack then pcall(function() activeTrack:AdjustSpeed(v) end) end
 	end
 
-	-- dipanggil saat "Keep Emote While Moving" dimatikan: gerak berikutnya langsung menghentikan emote
-	function E.arm() armed = true end
-
-	-- cara utama: muat animasinya langsung, jadi kita memegang track-nya dan bisa dimainkan saat berjalan
+	-- cara utama: muat animasinya sendiri, jadi track-nya kita pegang dan bisa dimainkan saat berjalan
 	local function playDirect(id)
 		local animator = animatorOf(humanoid())
 		if not animator then return nil end
 		local anim = Instance.new("Animation")
 		anim.AnimationId = "rbxassetid://" .. tostring(id)
+		pcall(function() ContentProvider:PreloadAsync({anim}) end) -- tunggu animasinya selesai dimuat
 		local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
 		if not ok or not track then return nil end
 		pcall(function()
@@ -137,7 +136,7 @@ return {order = 0, page = false, build = function(ctx)
 		end)
 		track:Play(0.15)
 		local t0 = os.clock()
-		while track.Length == 0 and os.clock() - t0 < 2.5 do task.wait(0.05) end
+		while track.Length == 0 and os.clock() - t0 < 5 do task.wait(0.05) end
 		if track.Length == 0 then
 			pcall(function() track:Stop() end)
 			return nil
@@ -145,7 +144,7 @@ return {order = 0, page = false, build = function(ctx)
 		return track
 	end
 
-	-- cadangan: sistem emote bawaan Roblox (hanya bisa saat diam)
+	-- cadangan: sistem emote bawaan Roblox (tidak bisa dipertahankan saat bergerak)
 	local function playViaSystem(id, name)
 		local h = humanoid()
 		if not h then return nil end
@@ -185,14 +184,18 @@ return {order = 0, page = false, build = function(ctx)
 	end
 
 	function E.play(id, name)
-		E.stop()
 		local h = humanoid()
+		if not h then
+			UI:notify("No character", "error")
+			return false
+		end
+		E.stop()
 		local track = playDirect(id)
 		local direct = track ~= nil
 		if not track then track = playViaSystem(id, name) end
 		if not track then
 			UI:notify("Failed to play emote", "error")
-			return
+			return false
 		end
 		if not direct and E.opts.keepMoving then
 			UI:notify("This emote cannot be kept while moving", "info")
@@ -202,12 +205,12 @@ return {order = 0, page = false, build = function(ctx)
 		current = {id = id, name = name}
 		activeTrack = (typeof(track) == "Instance") and track or nil
 		lastPos = 0
-		-- kalau dimulai saat sedang bergerak, emote jalan sampai kamu berhenti dulu sebentar
-		armed = not (h and movingOrAirborne(h))
+		armed = not moving(h) -- kalau dimulai saat sedang bergerak, emote jalan sampai kamu berhenti dulu sebentar
 		if activeTrack then pcall(function() activeTrack:AdjustSpeed(E.opts.speed) end) end
+		return true
 	end
 
-	-- dipanggil toggle "Keep Emote While Moving"
+	-- toggle "Keep Emote While Moving"
 	function E.setKeep(v)
 		E.opts.keepMoving = v
 		if not v then
@@ -227,7 +230,7 @@ return {order = 0, page = false, build = function(ctx)
 		-- opsi mati: bergerak atau loncat menghentikan emote
 		local h = humanoid()
 		if h and not E.opts.keepMoving then
-			local busy = movingOrAirborne(h)
+			local busy = moving(h)
 			if not armed then
 				if not busy then armed = true end
 			elseif busy then

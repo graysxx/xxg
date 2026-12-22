@@ -59,7 +59,8 @@ return {order = 10, build = function(ctx, tab)
 	local view = tab:addSection("Pack Preview")
 	local vp = view:addViewport(220)
 	local packInfo = view:addInfo("Pack", "None")
-	local catDrop = view:addDropdown("Category", A.CATEGORIES, function(name)
+	local CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim"}
+	local catDrop = view:addDropdown("Category", CATEGORIES, function(name)
 		category = name
 		renderAnims()
 	end)
@@ -108,15 +109,17 @@ return {order = 10, build = function(ctx, tab)
 		packInfo:Set(tostring(name):sub(1, 24))
 		animGrid:SetStatus("Loading...")
 		task.spawn(function()
-			local ok, details = pcall(function() return AssetService:GetBundleDetails(id) end)
-			if ok and type(details) == "table" then
+			local details = A.bundleDetails(id)
+			if details then
 				local cats = {}
 				for _, item in ipairs(details.Items or {}) do
 					if item.Type == "Asset" then
 						local info = A.info(item.Id)
-						local cat = info and TYPE_CAT[info.AssetTypeId] or "Other"
-						cats[cat] = cats[cat] or {}
-						table.insert(cats[cat], {id = item.Id, name = (info and info.Name) or item.Name or tostring(item.Id), cat = cat})
+						local cat = info and TYPE_CAT[info.AssetTypeId]
+						if cat then -- hanya kategori yang didukung
+							cats[cat] = cats[cat] or {}
+							table.insert(cats[cat], {id = item.Id, name = (info and info.Name) or item.Name or tostring(item.Id), cat = cat})
+						end
 					end
 				end
 				pack = {id = id, name = name, cats = cats}
@@ -137,10 +140,6 @@ return {order = 10, build = function(ctx, tab)
 	view:addButton("Apply Selected Animation", function()
 		if not selected then
 			UI:notify("Select an animation first", "error")
-			return
-		end
-		if selected.cat == "Other" then
-			UI:notify("This type can only be previewed", "info")
 			return
 		end
 		task.spawn(function()

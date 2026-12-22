@@ -77,6 +77,13 @@ return {order = 0, page = false, build = function(ctx)
 		return nil
 	end
 	A.loadAssetObject = loadAssetObject
+	function A.bundleDetails(id)
+		for _, method in ipairs({"GetBundleDetailsAsync", "GetBundleDetails"}) do
+			local ok, d = pcall(function() return AssetService[method](AssetService, id) end)
+			if ok and type(d) == "table" then return d end
+		end
+		return nil
+	end
 
 	-- ===== penggerak overlay: sendi model mengikuti sendi rig asli (proporsi model tetap miliknya sendiri) =====
 	local function makeDriver(rig, overlayModel)
@@ -101,7 +108,7 @@ return {order = 0, page = false, build = function(ctx)
 		IdleAnimation = "Idle", WalkAnimation = "Walk", RunAnimation = "Run", JumpAnimation = "Jump",
 		FallAnimation = "Fall", ClimbAnimation = "Climb", SwimAnimation = "Swim",
 	}
-	A.CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim", "Other"}
+	A.CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim"}
 	local animBackup = {}
 
 	local function reloadAnimate(animate)
@@ -172,16 +179,24 @@ return {order = 0, page = false, build = function(ctx)
 	local function applyAnimations(desc)
 		local c = A.character()
 		local animate = c and c:FindFirstChild("Animate")
-		if not animate then return false end
-		local changed = false
+		if not animate then return false, "this game has no default Animate script" end
+		local changed, anyId = false, false
 		for field, cat in pairs(DESC_ANIM) do
 			local okv, id = pcall(function() return desc[field] end)
 			if okv and type(id) == "number" and id > 0 then
+				anyId = true
 				if applyAnimId(animate, cat, id) then changed = true end
 			end
 		end
-		if changed then reloadAnimate(animate) end
-		return changed
+		if changed then
+			reloadAnimate(animate)
+			return true
+		end
+		if not anyId then
+			A.resetAnimations() -- avatar target memakai animasi standar
+			return false, "the copied avatar uses the default animations"
+		end
+		return false, "the animations could not be loaded"
 	end
 
 	local function restoreAnimations()
@@ -202,7 +217,7 @@ return {order = 0, page = false, build = function(ctx)
 	A.resetAnimations = restoreAnimations
 
 	-- ===== overlay avatar (rig aslimu tidak pernah dihapus) =====
-	local overlay, overlayDriver
+	local overlay, overlayDriver, camOrig
 	local hidden = {}
 	local hairHidden = {}
 
@@ -216,6 +231,11 @@ return {order = 0, page = false, build = function(ctx)
 
 	local function clearOverlay()
 		if overlayDriver then overlayDriver:Disconnect(); overlayDriver = nil end
+		if camOrig then -- kembalikan tinggi kamera
+			local hh = A.humanoid()
+			if hh then set(hh, "CameraOffset", camOrig) end
+			camOrig = nil
+		end
 		if overlay then
 			pcall(function() overlay:Destroy() end)
 			overlay = nil
@@ -420,6 +440,14 @@ return {order = 0, page = false, build = function(ctx)
 
 		-- kaki model berdiri di tanah yang sama dengan kakimu, berapa pun tingginya
 		local dy = feetOffset(mh or h, mroot) - feetOffset(h, root)
+		-- kamera mengikuti tinggi kepala model (bukan rig aslimu)
+		local ourHead, theirHead = c:FindFirstChild("Head"), model:FindFirstChild("Head")
+		if ourHead and theirHead then
+			local ourEye = (ourHead.Position.Y - root.Position.Y) + feetOffset(h, root)
+			local theirEye = (theirHead.Position.Y - mroot.Position.Y) + feetOffset(mh or h, mroot)
+			camOrig = camOrig or h.CameraOffset
+			set(h, "CameraOffset", camOrig + Vector3.new(0, theirEye - ourEye, 0))
+		end
 		mroot.CFrame = root.CFrame * CFrame.new(0, dy, 0)
 		local w = Instance.new("Weld")
 		w.Name = "XXG_Weld"
@@ -484,11 +512,11 @@ return {order = 0, page = false, build = function(ctx)
 
 		if withAnim then
 			task.spawn(function()
-				local okA, changed = pcall(applyAnimations, desc)
+				local okA, changed, why = pcall(applyAnimations, desc)
 				if okA and changed then
 					UI:notify("Animations copied", "success")
 				else
-					UI:notify("Animations not copied (this game does not use the default Animate script)", "info")
+					UI:notify("Animations: " .. tostring(okA and why or changed), "info")
 				end
 			end)
 		end
@@ -633,8 +661,8 @@ return {order = 0, page = false, build = function(ctx)
 
 	function A.equipBundle(id)
 		if not A.desc then return false, "avatar not loaded yet" end
-		local ok, details = pcall(function() return AssetService:GetBundleDetails(id) end)
-		if not ok or type(details) ~= "table" then return false, "item not found" end
+		local details = A.bundleDetails(id)
+		if not details then return false, "item not found" end
 		local rebuild = false
 		for _, item in ipairs(details.Items or {}) do
 			if item.Type == "UserOutfit" then
@@ -733,6 +761,7 @@ return {order = 0, page = false, build = function(ctx)
 	local charConn = LocalPlayer.CharacterAdded:Connect(function()
 		if overlayDriver then overlayDriver:Disconnect(); overlayDriver = nil end
 		overlay = nil
+		camOrig = nil
 		animBackup = {}
 		table.clear(hidden)
 		table.clear(hairHidden)

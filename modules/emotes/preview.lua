@@ -5,6 +5,7 @@ return {order = 5, build = function(ctx, tab)
 	local info = section:addInfo("Selected", "None")
 	local current, stamp, pending = nil, 0, 0
 
+	-- klik emote di daftar = langsung diputar di pratinjau ini
 	local function preview(id, name)
 		current = {id = id, name = name}
 		info:Set(tostring(name):sub(1, 24))
@@ -29,19 +30,21 @@ return {order = 5, build = function(ctx, tab)
 			end
 		end)
 	end
-	E.onSelect = preview -- klik emote di daftar = pratinjau; tombol ▶ di emote = putar di avatarmu
+	E.onSelect = preview
 
 	section:addButton("Play on My Avatar", function()
-		if current then
-			E.play(current.id, current.name)
-		else
+		if not current then
 			UI:notify("Select an emote first", "error")
+			return
 		end
+		local id, name = current.id, current.name
+		task.spawn(function()
+			if E.play(id, name) then
+				UI:notify("Playing: " .. tostring(name):sub(1, 30), "success")
+			end
+		end)
 	end)
-	section:addButton("Replay Preview", function()
-		if current then preview(current.id, current.name) end
-	end)
-	section:addLabel("Tap an emote to preview it on your current avatar. Use the ▶ on an emote (or Play on My Avatar) to play it on your real character.")
+	section:addLabel("Tap an emote to preview it right here on your current avatar. Play on My Avatar (or the ▶ on an emote) plays it on your real character.")
 
 	-- pratinjau mengikuti perubahan avatar
 	A.onChange(function()
