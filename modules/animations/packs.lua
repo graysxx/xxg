@@ -85,21 +85,14 @@ return {order = 10, build = function(ctx, tab)
 		local mine = stamp
 		task.spawn(function()
 			vp:SetStatus("Loading preview...")
-			local animator = A.preparePreview(vp) -- klon avatarmu yang sekarang
-			if mine ~= stamp or not animator then return end
 			local anim = A.loadAnimations(a.id)[1]
 			if not anim then
 				vp:SetStatus("Could not load this animation")
 				return
 			end
-			local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-			if ok and track then
-				pcall(function() track.Looped = true end)
-				track:Play()
-				vp:SetStatus("")
-			else
-				vp:SetStatus("Could not preview this animation")
-			end
+			local ok = A.playPreview(vp, anim, Enum.AnimationPriority.Action4, function() return mine == stamp end)
+			if mine ~= stamp then return end
+			vp:SetStatus(ok and "" or "Preview could not animate. Apply it to see it on your character")
 		end)
 	end
 

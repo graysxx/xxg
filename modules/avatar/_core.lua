@@ -100,21 +100,20 @@ return {order = 0, page = false, build = function(ctx)
 		end)
 	end
 
-	-- ===== animasi =====
-	local ANIM_FOLDERS = {
-		Idle = {"idle"}, Walk = {"walk"}, Run = {"run"}, Jump = {"jump"}, Fall = {"fall"}, Climb = {"climb"}, Swim = {"swim", "swimidle"},
-	}
+	-- ===== animasi: pengendali animasi sendiri (isi script Animate milik game tidak diubah) =====
 	local DESC_ANIM = {
 		IdleAnimation = "Idle", WalkAnimation = "Walk", RunAnimation = "Run", JumpAnimation = "Jump",
 		FallAnimation = "Fall", ClimbAnimation = "Climb", SwimAnimation = "Swim",
 	}
+	local FOLDER_OF = {
+		idle = "Idle", walk = "Walk", run = "Run", jump = "Jump", fall = "Fall", climb = "Climb",
+		swim = "Swim", swimidle = "SwimIdle", sit = "Sit",
+	}
 	A.CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim"}
-	local animBackup = {}
 
-	local function reloadAnimate(animate)
-		set(animate, "Disabled", true)
-		task.wait()
-		set(animate, "Disabled", false)
+	local function isAction(p)
+		return p == Enum.AnimationPriority.Action or p == Enum.AnimationPriority.Action2
+			or p == Enum.AnimationPriority.Action3 or p == Enum.AnimationPriority.Action4
 	end
 
 	function A.loadAnimations(id)
@@ -129,92 +128,175 @@ return {order = 0, page = false, build = function(ctx)
 		return list
 	end
 
-	-- ganti animasi satu kategori di script Animate (tanpa reload); true kalau berubah
-	local function applyAnimId(animate, cat, id)
-		local folders = ANIM_FOLDERS[cat]
-		if not folders then return false end
-		local list = A.loadAnimations(id)
-		if #list == 0 then return false end
-		local changed = false
-		for _, fname in ipairs(folders) do
+	local function weightOf(anim)
+		local w = anim:FindFirstChild("Weight")
+		if w and w:IsA("NumberValue") then return w.Value end
+		return 1
+	end
+
+	local function pick(list)
+		local total = 0
+		for _, a in ipairs(list) do total = total + weightOf(a) end
+		local r = math.random() * total
+		for _, a in ipairs(list) do
+			r = r - weightOf(a)
+			if r <= 0 then return a end
+		end
+		return list[#list]
+	end
+
+	local ctrl = nil
+
+	local function stopCtrl(reenable)
+		if not ctrl then return end
+		if ctrl.conn then ctrl.conn:Disconnect() end
+		for _, t in pairs(ctrl.tracks) do
+			pcall(function() t:Stop(0.1) end)
+			pcall(function() t:Destroy() end)
+		end
+		if reenable and ctrl.animate and ctrl.animate.Parent then set(ctrl.animate, "Disabled", false) end
+		ctrl = nil
+	end
+
+	-- memilih animasi berdasarkan keadaan Humanoid, seperti script Animate bawaan
+	local function stepCtrl()
+		local k = ctrl
+		if not k or not k.root.Parent then return end
+		local h, root = k.hum, k.root
+		local st = h:GetState()
+		if st == Enum.HumanoidStateType.Dead then return end
+		local v = root.AssemblyLinearVelocity
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+
+		local name
+		if st == Enum.HumanoidStateType.Climbing then
+			name = "Climb"
+		elseif st == Enum.HumanoidStateType.Swimming then
+			name = speed > 1 and "Swim" or "SwimIdle"
+		elseif st == Enum.HumanoidStateType.Jumping then
+			name = "Jump"
+		elseif st == Enum.HumanoidStateType.Freefall then
+			k.freefallAt = k.freefallAt or os.clock()
+			name = (os.clock() - k.freefallAt > 0.25) and "Fall" or (k.name or "Idle")
+		elseif st == Enum.HumanoidStateType.Seated then
+			name = "Sit"
+		elseif speed > 0.75 then
+			local run = k.sets.Run
+			name = (speed > 22 and run and #run > 0) and "Run" or "Walk"
+		else
+			name = "Idle"
+		end
+		if st ~= Enum.HumanoidStateType.Freefall then k.freefallAt = nil end
+
+		local list = k.sets[name]
+		if not list or #list == 0 then
+			name, list = "Idle", k.sets.Idle
+			if not list or #list == 0 then return end
+		end
+
+		if k.name ~= name then
+			if k.cur then pcall(function() k.cur:Stop(0.2) end) end
+			k.name, k.cur = name, nil
+			local anim = pick(list)
+			local track = k.tracks[anim]
+			if not track then
+				local ok, t = pcall(function() return k.animator:LoadAnimation(anim) end)
+				if not ok or not t then return end
+				track = t
+				local resting = (name == "Idle" or name == "SwimIdle" or name == "Sit")
+				pcall(function()
+					track.Priority = resting and Enum.AnimationPriority.Idle or Enum.AnimationPriority.Movement
+					track.Looped = (name ~= "Jump")
+				end)
+				k.tracks[anim] = track
+			end
+			pcall(function() track:Play(0.2) end)
+			k.cur = track
+		end
+
+		if k.cur then
+			if name == "Walk" or name == "Run" then
+				pcall(function() k.cur:AdjustSpeed(math.max(speed / 16, 0.3)) end)
+			elseif name == "Climb" then
+				pcall(function() k.cur:AdjustSpeed(v.Y / 5) end)
+			end
+		end
+	end
+
+	-- ambil alih animasi dari script Animate: animasi bawaan game disalin jadi dasar, lalu kategori tertentu diganti
+	local function startCtrl()
+		if ctrl then return ctrl end
+		local c, h = A.character(), A.humanoid()
+		local animate = c and c:FindFirstChild("Animate")
+		local animator = h and h:FindFirstChildWhichIsA("Animator")
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		if not (animate and animator and root) then return nil end
+		local sets = {}
+		for fname, cat in pairs(FOLDER_OF) do
+			sets[cat] = {}
 			local folder = animate:FindFirstChild(fname)
 			if folder then
-				local chosen = {}
-				for _, a in ipairs(list) do
-					local isIdle = a.Name:lower():find("idle") ~= nil
-					if fname == "swimidle" then
-						if isIdle then table.insert(chosen, a) end
-					elseif fname == "swim" then
-						if not isIdle then table.insert(chosen, a) end
-					else
-						table.insert(chosen, a)
-					end
-				end
-				if #chosen > 0 then
-					if not animBackup[fname] then
-						animBackup[fname] = {}
-						for _, ch in ipairs(folder:GetChildren()) do table.insert(animBackup[fname], ch:Clone()) end
-					end
-					for _, ch in ipairs(folder:GetChildren()) do ch:Destroy() end
-					for _, a in ipairs(chosen) do a:Clone().Parent = folder end
-					changed = true
+				for _, ch in ipairs(folder:GetChildren()) do
+					if ch:IsA("Animation") then table.insert(sets[cat], ch:Clone()) end
 				end
 			end
 		end
-		return changed
+		set(animate, "Disabled", true)
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			if not isAction(t.Priority) then pcall(function() t:Stop(0.1) end) end
+		end
+		ctrl = {animate = animate, animator = animator, hum = h, root = root, sets = sets, tracks = {}}
+		ctrl.conn = RunService.Heartbeat:Connect(stepCtrl)
+		return ctrl
 	end
 
+	-- ganti satu kategori dengan animasi dari asset id
 	function A.applyCategory(cat, id)
 		local c = A.character()
-		local animate = c and c:FindFirstChild("Animate")
-		if not animate then return false, "this game does not use the default Animate script" end
-		local ok, changed = pcall(applyAnimId, animate, cat, id)
-		if ok and changed then
-			reloadAnimate(animate)
-			return true
+		if not (c and c:FindFirstChild("Animate")) then
+			return false, "this game does not use the default Animate script"
 		end
-		return false, "could not load that animation"
+		local list = A.loadAnimations(id)
+		if #list == 0 then return false, "could not load that animation" end
+		local k = startCtrl()
+		if not k then return false, "no character" end
+		if cat == "Swim" then
+			local swim, idle = {}, {}
+			for _, a in ipairs(list) do
+				table.insert(a.Name:lower():find("idle") and idle or swim, a:Clone())
+			end
+			if #swim > 0 then k.sets.Swim = swim end
+			if #idle > 0 then k.sets.SwimIdle = idle end
+		else
+			local items = {}
+			for _, a in ipairs(list) do table.insert(items, a:Clone()) end
+			k.sets[cat] = items
+		end
+		if k.cur then pcall(function() k.cur:Stop(0.2) end) end
+		k.name, k.cur = nil, nil -- pilih ulang di langkah berikutnya
+		return true
 	end
+
+	local function restoreAnimations() stopCtrl(true) end
+	A.resetAnimations = restoreAnimations
+	A.dropAnimations = function() stopCtrl(false) end
 
 	local function applyAnimations(desc)
 		local c = A.character()
-		local animate = c and c:FindFirstChild("Animate")
-		if not animate then return false, "this game has no default Animate script" end
-		local changed, anyId = false, false
+		if not (c and c:FindFirstChild("Animate")) then return false, "this game has no default Animate script" end
+		restoreAnimations() -- mulai dari animasi bawaan game, lalu terapkan milik avatar yang disalin
+		local anyId, applied = false, 0
 		for field, cat in pairs(DESC_ANIM) do
 			local okv, id = pcall(function() return desc[field] end)
 			if okv and type(id) == "number" and id > 0 then
 				anyId = true
-				if applyAnimId(animate, cat, id) then changed = true end
+				if A.applyCategory(cat, id) then applied = applied + 1 end
 			end
 		end
-		if changed then
-			reloadAnimate(animate)
-			return true
-		end
-		if not anyId then
-			A.resetAnimations() -- avatar target memakai animasi standar
-			return false, "the copied avatar uses the default animations"
-		end
+		if applied > 0 then return true end
+		if not anyId then return false, "the copied avatar uses the default animations" end
 		return false, "the animations could not be loaded"
 	end
-
-	local function restoreAnimations()
-		local c = A.character()
-		local animate = c and c:FindFirstChild("Animate")
-		if animate and next(animBackup) ~= nil then
-			for fname, clones in pairs(animBackup) do
-				local folder = animate:FindFirstChild(fname)
-				if folder then
-					for _, ch in ipairs(folder:GetChildren()) do ch:Destroy() end
-					for _, cl in ipairs(clones) do cl:Clone().Parent = folder end
-				end
-			end
-			reloadAnimate(animate)
-		end
-		animBackup = {}
-	end
-	A.resetAnimations = restoreAnimations
 
 	-- ===== overlay avatar (rig aslimu tidak pernah dihapus) =====
 	local overlay, overlayDriver, camOrig
@@ -572,6 +654,33 @@ return {order = 0, page = false, build = function(ctx)
 		return hum:FindFirstChildWhichIsA("Animator") or Instance.new("Animator", hum)
 	end
 
+	-- memutar animasi di viewport dan memastikan benar-benar bergerak; kalau diam, klon dibuat ulang (maks 3 kali)
+	function A.playPreview(vp, anim, priority, alive)
+		for _ = 1, 3 do
+			if alive and not alive() then return false end
+			local animator = A.preparePreview(vp)
+			if not animator then return false end
+			task.wait(0.15) -- beri waktu agar klon masuk ke viewport
+			pcall(function() game:GetService("ContentProvider"):PreloadAsync({anim}) end)
+			if alive and not alive() then return false end
+			local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
+			if ok and track then
+				pcall(function()
+					track.Looped = true
+					if priority then track.Priority = priority end
+				end)
+				track:Play(0)
+				local t0 = os.clock()
+				while os.clock() - t0 < 1.2 do
+					task.wait(0.1)
+					if alive and not alive() then return false end
+					if track.IsPlaying and track.TimePosition > 0.03 then return true end
+				end
+			end
+		end
+		return false
+	end
+
 	-- ===== memasang item =====
 	local ACCESSORY_TYPES = {
 		[8] = true, [41] = true, [42] = true, [43] = true, [44] = true, [45] = true, [46] = true, [47] = true,
@@ -762,7 +871,7 @@ return {order = 0, page = false, build = function(ctx)
 		if overlayDriver then overlayDriver:Disconnect(); overlayDriver = nil end
 		overlay = nil
 		camOrig = nil
-		animBackup = {}
+		A.dropAnimations()
 		table.clear(hidden)
 		table.clear(hairHidden)
 		table.clear(A.added)

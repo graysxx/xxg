@@ -13,21 +13,11 @@ return {order = 5, build = function(ctx, tab)
 		local mine = stamp
 		task.spawn(function()
 			vp:SetStatus("Loading preview...")
-			local animator = A.preparePreview(vp) -- klon avatarmu yang sekarang (termasuk item & overlay)
-			if mine ~= stamp or not animator then return end
 			local anim = Instance.new("Animation")
 			anim.AnimationId = "rbxassetid://" .. id
-			local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-			if ok and track then
-				pcall(function()
-					track.Looped = true
-					track.Priority = Enum.AnimationPriority.Action4
-				end)
-				track:Play()
-				vp:SetStatus("")
-			else
-				vp:SetStatus("Could not preview this emote")
-			end
+			local ok = A.playPreview(vp, anim, Enum.AnimationPriority.Action4, function() return mine == stamp end)
+			if mine ~= stamp then return end
+			vp:SetStatus(ok and "" or "Preview could not animate. Use Play on My Avatar instead")
 		end)
 	end
 	E.onSelect = preview
