@@ -29,6 +29,7 @@ return function(L)
 		end
 		self.focusedPage = target
 		if target then target._dirty = true end
+		if target and target._playIn then target:_playIn() end
 	end
 
 	function page.new(lib, title)

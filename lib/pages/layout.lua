@@ -19,6 +19,27 @@ return function(L)
 		return m or 0
 	end
 
+	-- daftar animasi: kartu masuk satu per satu saat halaman dibuka
+	function page:_playIn()
+		local TweenService = game:GetService("TweenService")
+		local n = 0
+		for _, it in ipairs(self.flowItems) do
+			local pop = it.frame and it.frame:FindFirstChild("Pop")
+			local sc = pop and pop:FindFirstChildOfClass("UIScale")
+			if pop and sc and it.frame.Visible then
+				n = n + 1
+				if n > 12 then break end
+				sc.Scale = 0.94
+				pop.Position = UDim2.new(0.5, 0, 0.5, 16)
+				task.delay((n - 1) * 0.05, function()
+					local info = TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+					TweenService:Create(sc, info, {Scale = 1}):Play()
+					TweenService:Create(pop, info, {Position = UDim2.new(0.5, 0, 0.5, 0)}):Play()
+				end)
+			end
+		end
+	end
+
 	function page:_register(frame, full, measure)
 		local it = {frame = frame, full = full and true or false, measure = measure}
 		table.insert(self.items, it)

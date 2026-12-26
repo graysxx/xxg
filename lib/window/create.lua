@@ -157,6 +157,12 @@ return function(L)
 			}),
 		})
 
+		local navGlass = create("Frame", {
+			Name = "NavGlass", Position = UDim2.new(0, 0, 0, 52), Size = UDim2.new(1, 0, 0, 36),
+			BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 0, Parent = header,
+		}, {corner(10)})
+		L.glass(navGlass)
+
 		-- mini bar
 		local mini = create("Frame", {
 			Name = "Mini", Size = UDim2.new(1, 0, 0, MINI_BAR_H), BackgroundColor3 = Theme.Panel,

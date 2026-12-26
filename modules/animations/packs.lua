@@ -116,6 +116,9 @@ return {order = 10, build = function(ctx, tab)
 					end
 				end
 				pack = {id = id, name = name, cats = cats}
+				for _, catList in pairs(cats) do -- unduh semua animasi pack di latar belakang, supaya pratinjau langsung siap
+					for _, a in ipairs(catList) do task.spawn(A.loadAnimations, a.id) end
+				end
 			else
 				pack = nil
 				UI:notify("Failed to load pack", "error")

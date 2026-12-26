@@ -1,5 +1,6 @@
 return function(L)
 	local Theme = L.Theme
+	local TweenService = game:GetService("TweenService")
 	local create, tween, corner, stroke, newLabel = L.create, L.tween, L.corner, L.stroke, L.newLabel
 	local section, newRow = L.section, L.newRow
 
@@ -87,23 +88,64 @@ return function(L)
 					pbtn.MouseButton1Click:Connect(function() task.spawn(fav.play) end)
 				end
 				if fav.onToggle then
+					local HEART = Color3.fromRGB(245, 64, 96)
 					local on = fav.on and true or false
 					local btn = create("TextButton", {
-						Name = "Fav", AutoButtonColor = false, BackgroundTransparency = 1, Text = "★",
-						Font = Enum.Font.GothamBold, TextSize = 17, Position = UDim2.new(1, -24, 0, 2),
+						Name = "Fav", AutoButtonColor = false, BackgroundTransparency = 1, Text = "♥",
+						Font = Enum.Font.GothamBold, TextSize = 16, Position = UDim2.new(1, -24, 0, 2),
 						Size = UDim2.fromOffset(22, 22), ZIndex = 3, Parent = cell,
 					})
 					btn:SetAttribute("NoTheme", true)
-					paint = function(state)
+					local pulseScale = create("UIScale", {Scale = 1, Parent = btn})
+					-- cincin yang melebar saat favorit dinyalakan
+					local ringStroke = create("UIStroke", {Color = HEART, Thickness = 2, Transparency = 1})
+					local ring = create("Frame", {
+						AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -13, 0, 13), Size = UDim2.fromOffset(14, 14),
+						BackgroundTransparency = 1, ZIndex = 2, Parent = cell,
+					}, {corner(1), ringStroke})
+					ring:SetAttribute("NoTheme", true)
+					ringStroke:SetAttribute("NoTheme", true)
+
+					local beat -- detak pelan selama favorit menyala
+					local function stopBeat()
+						if beat then beat:Cancel(); beat = nil end
+						pulseScale.Scale = 1
+					end
+					local function startBeat()
+						stopBeat()
+						beat = TweenService:Create(pulseScale, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Scale = 1.14})
+						beat:Play()
+					end
+					local function burst()
+						stopBeat()
+						pulseScale.Scale = 0.5
+						local t = TweenService:Create(pulseScale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1})
+						t.Completed:Connect(function() if on and btn.Parent then startBeat() end end)
+						t:Play()
+						ring.Size = UDim2.fromOffset(14, 14)
+						ringStroke.Transparency = 0.1
+						local info = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+						TweenService:Create(ring, info, {Size = UDim2.fromOffset(36, 36)}):Play()
+						TweenService:Create(ringStroke, info, {Transparency = 1}):Play()
+					end
+
+					paint = function(state, animate)
 						if not cell.Parent then return false end
 						on = state and true or false
-						btn.Text = on and "★" or "☆"
-						btn.TextColor3 = on and Color3.fromRGB(251, 191, 36) or Theme.Muted
+						btn.Text = on and "♥" or "♡"
+						btn.TextColor3 = on and HEART or Theme.Muted
+						if on and animate then
+							burst()
+						elseif on then
+							startBeat()
+						else
+							stopBeat()
+						end
 						return true
 					end
 					paint(on)
 					btn.MouseButton1Click:Connect(function()
-						paint(not on)
+						paint(not on, true)
 						task.spawn(fav.onToggle, on)
 					end)
 				end

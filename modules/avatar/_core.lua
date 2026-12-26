@@ -6,7 +6,7 @@ return {order = 0, page = false, build = function(ctx)
 	local AssetService = game:GetService("AssetService")
 	local InsertService = game:GetService("InsertService")
 	local LocalPlayer = Players.LocalPlayer
-	local A = {added = {}, listeners = {}, infoCache = {}, nameTried = {}}
+	local A = {added = {}, listeners = {}, infoCache = {}, nameTried = {}, version = 0, animCache = {}}
 	ctx.avatar = A
 
 	local function set(obj, key, value)
@@ -24,6 +24,7 @@ return {order = 0, page = false, build = function(ctx)
 
 	function A.onChange(fn) table.insert(A.listeners, fn) end
 	function A.changed()
+		A.version = A.version + 1 -- penanda perubahan avatar, dipakai pratinjau untuk tahu kapan klon harus dibuat ulang
 		for _, fn in ipairs(A.listeners) do task.spawn(fn) end
 	end
 
@@ -116,7 +117,9 @@ return {order = 0, page = false, build = function(ctx)
 			or p == Enum.AnimationPriority.Action3 or p == Enum.AnimationPriority.Action4
 	end
 
+	-- hasil dimuat sekali lalu disimpan, supaya pratinjau dan penerapan berikutnya langsung siap
 	function A.loadAnimations(id)
+		if A.animCache[id] then return A.animCache[id] end
 		local root = loadAssetObject(id)
 		local list = {}
 		if root then
@@ -125,6 +128,7 @@ return {order = 0, page = false, build = function(ctx)
 				if d:IsA("Animation") then table.insert(list, d) end
 			end
 		end
+		if #list > 0 then A.animCache[id] = list end
 		return list
 	end
 
@@ -158,6 +162,20 @@ return {order = 0, page = false, build = function(ctx)
 		ctrl = nil
 	end
 
+	local function listFor(k, name)
+		if k.broken[name] then return k.base[name] end
+		return k.sets[name]
+	end
+
+	-- animasi yang tidak bisa dimuat/dimainkan diganti animasi bawaan game, jadi karakter tidak pernah macet di pose kaku
+	local function markBroken(k, name)
+		if k.broken[name] then return end
+		if not (k.base[name] and #k.base[name] > 0) then return end
+		k.broken[name] = true
+		k.name, k.cur, k.watch = nil, nil, nil
+		UI:notify("Animation '" .. name .. "' could not be played, using the game's default", "info")
+	end
+
 	-- memilih animasi berdasarkan keadaan Humanoid, seperti script Animate bawaan
 	local function stepCtrl()
 		local k = ctrl
@@ -165,6 +183,16 @@ return {order = 0, page = false, build = function(ctx)
 		local h, root = k.hum, k.root
 		local st = h:GetState()
 		if st == Enum.HumanoidStateType.Dead then return end
+
+		local w = k.watch
+		if w and os.clock() - w.since > 2.5 then
+			k.watch = nil
+			if w.track.Length == 0 and k.name == w.name then
+				markBroken(k, w.name)
+				return
+			end
+		end
+
 		local v = root.AssemblyLinearVelocity
 		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 
@@ -181,16 +209,16 @@ return {order = 0, page = false, build = function(ctx)
 		elseif st == Enum.HumanoidStateType.Seated then
 			name = "Sit"
 		elseif speed > 0.75 then
-			local run = k.sets.Run
+			local run = listFor(k, "Run")
 			name = (speed > 22 and run and #run > 0) and "Run" or "Walk"
 		else
 			name = "Idle"
 		end
 		if st ~= Enum.HumanoidStateType.Freefall then k.freefallAt = nil end
 
-		local list = k.sets[name]
+		local list = listFor(k, name)
 		if not list or #list == 0 then
-			name, list = "Idle", k.sets.Idle
+			name, list = "Idle", listFor(k, "Idle")
 			if not list or #list == 0 then return end
 		end
 
@@ -201,7 +229,10 @@ return {order = 0, page = false, build = function(ctx)
 			local track = k.tracks[anim]
 			if not track then
 				local ok, t = pcall(function() return k.animator:LoadAnimation(anim) end)
-				if not ok or not t then return end
+				if not ok or not t then
+					markBroken(k, name)
+					return
+				end
 				track = t
 				local resting = (name == "Idle" or name == "SwimIdle" or name == "Sit")
 				pcall(function()
@@ -212,6 +243,7 @@ return {order = 0, page = false, build = function(ctx)
 			end
 			pcall(function() track:Play(0.2) end)
 			k.cur = track
+			k.watch = {track = track, name = name, since = os.clock()}
 		end
 
 		if k.cur then
@@ -231,21 +263,23 @@ return {order = 0, page = false, build = function(ctx)
 		local animator = h and h:FindFirstChildWhichIsA("Animator")
 		local root = c and c:FindFirstChild("HumanoidRootPart")
 		if not (animate and animator and root) then return nil end
-		local sets = {}
+		local base = {}
 		for fname, cat in pairs(FOLDER_OF) do
-			sets[cat] = {}
+			base[cat] = {}
 			local folder = animate:FindFirstChild(fname)
 			if folder then
 				for _, ch in ipairs(folder:GetChildren()) do
-					if ch:IsA("Animation") then table.insert(sets[cat], ch:Clone()) end
+					if ch:IsA("Animation") then table.insert(base[cat], ch:Clone()) end
 				end
 			end
 		end
+		local sets = {}
+		for cat, list in pairs(base) do sets[cat] = list end
 		set(animate, "Disabled", true)
 		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
 			if not isAction(t.Priority) then pcall(function() t:Stop(0.1) end) end
 		end
-		ctrl = {animate = animate, animator = animator, hum = h, root = root, sets = sets, tracks = {}}
+		ctrl = {animate = animate, animator = animator, hum = h, root = root, base = base, sets = sets, tracks = {}, broken = {}}
 		ctrl.conn = RunService.Heartbeat:Connect(stepCtrl)
 		return ctrl
 	end
@@ -260,20 +294,21 @@ return {order = 0, page = false, build = function(ctx)
 		if #list == 0 then return false, "could not load that animation" end
 		local k = startCtrl()
 		if not k then return false, "no character" end
+		k.broken[cat] = nil
 		if cat == "Swim" then
 			local swim, idle = {}, {}
 			for _, a in ipairs(list) do
 				table.insert(a.Name:lower():find("idle") and idle or swim, a:Clone())
 			end
-			if #swim > 0 then k.sets.Swim = swim end
-			if #idle > 0 then k.sets.SwimIdle = idle end
+			if #swim > 0 then k.sets.Swim = swim; k.broken.Swim = nil end
+			if #idle > 0 then k.sets.SwimIdle = idle; k.broken.SwimIdle = nil end
 		else
 			local items = {}
 			for _, a in ipairs(list) do table.insert(items, a:Clone()) end
 			k.sets[cat] = items
 		end
 		if k.cur then pcall(function() k.cur:Stop(0.2) end) end
-		k.name, k.cur = nil, nil -- pilih ulang di langkah berikutnya
+		k.name, k.cur, k.watch = nil, nil, nil -- pilih ulang di langkah berikutnya
 		return true
 	end
 
@@ -639,7 +674,11 @@ return {order = 0, page = false, build = function(ctx)
 	end
 
 	-- siapkan viewport dengan klon avatar terbaru; mengembalikan Animator-nya
-	function A.preparePreview(vp)
+	-- siapkan viewport dengan klon avatar terbaru. Klon dipakai ulang selama avatar tidak berubah, jadi klik berikutnya langsung main
+	function A.preparePreview(vp, force)
+		if not force and vp:Model() and vp._ver == A.version and vp._animator and vp._animator.Parent then
+			return vp._animator, false
+		end
 		vp:Clear()
 		local rig, driver = A.cloneRig()
 		if not rig then
@@ -651,30 +690,42 @@ return {order = 0, page = false, build = function(ctx)
 		vp:SetModel(rig)
 		local hum = rig:FindFirstChildWhichIsA("Humanoid")
 		if not hum then return nil end
-		return hum:FindFirstChildWhichIsA("Animator") or Instance.new("Animator", hum)
+		local animator = hum:FindFirstChildWhichIsA("Animator") or Instance.new("Animator", hum)
+		vp._ver, vp._animator = A.version, animator
+		return animator, true
 	end
 
-	-- memutar animasi di viewport dan memastikan benar-benar bergerak; kalau diam, klon dibuat ulang (maks 3 kali)
+	-- langsung memutar animasi di viewport. Kalau animasinya masih diunduh, mulai begitu siap; kalau tidak bergerak, klon dibuat ulang sekali
 	function A.playPreview(vp, anim, priority, alive)
-		for _ = 1, 3 do
-			if alive and not alive() then return false end
-			local animator = A.preparePreview(vp)
-			if not animator then return false end
-			task.wait(0.15) -- beri waktu agar klon masuk ke viewport
-			pcall(function() game:GetService("ContentProvider"):PreloadAsync({anim}) end)
-			if alive and not alive() then return false end
+		local function start(force)
+			local animator, fresh = A.preparePreview(vp, force)
+			if not animator then return nil end
+			if fresh then task.wait(0.1) end
+			for _, t in ipairs(animator:GetPlayingAnimationTracks()) do pcall(function() t:Stop(0) end) end
 			local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-			if ok and track then
-				pcall(function()
-					track.Looped = true
-					if priority then track.Priority = priority end
-				end)
-				track:Play(0)
-				local t0 = os.clock()
-				while os.clock() - t0 < 1.2 do
-					task.wait(0.1)
-					if alive and not alive() then return false end
-					if track.IsPlaying and track.TimePosition > 0.03 then return true end
+			if not ok or not track then return nil end
+			pcall(function()
+				track.Looped = true
+				if priority then track.Priority = priority end
+			end)
+			track:Play(0)
+			return track
+		end
+
+		local track = start(false)
+		if not track then return false end
+		local t0, rebuilt = os.clock(), false
+		while os.clock() - t0 < 10 do
+			task.wait(0.1)
+			if alive and not alive() then return false end
+			if track.Length == 0 then
+				vp:SetStatus("Downloading animation...")
+			else
+				if not track.IsPlaying then pcall(function() track:Play(0) end) end
+				if track.IsPlaying and track.TimePosition > 0.03 then return true end
+				if not rebuilt and os.clock() - t0 > 3 then
+					rebuilt = true
+					track = start(true) or track
 				end
 			end
 		end

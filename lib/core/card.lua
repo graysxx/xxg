@@ -34,4 +34,28 @@ return function(L)
 		local bg = panelBg(pop)
 		return slot, pop, bg
 	end
+
+		-- permukaan kaca: putih tembus pandang bergradasi + tepi terang
+	function L.glass(frame)
+		create("UIGradient", {
+			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(226, 220, 252)),
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 0.6),
+			}),
+			Rotation = 20, Parent = frame,
+		})
+		local rim = create("UIStroke", {
+			Color = Color3.new(1, 1, 1), Thickness = 1.2, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = frame,
+		})
+		create("UIGradient", {
+			Color = ColorSequence.new(Color3.new(1, 1, 1), L.Theme.AccentLine),
+			Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.5)}),
+			Rotation = 90, Parent = rim,
+		})
+		create("Frame", { -- kilau tipis di tepi atas
+			Name = "Sheen", Position = UDim2.new(0, 10, 0, 1), Size = UDim2.new(1, -20, 0, 1),
+			BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = frame,
+		})
+	end
+
 end
