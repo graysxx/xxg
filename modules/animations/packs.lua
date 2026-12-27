@@ -1,10 +1,12 @@
 return {order = 10, build = function(ctx, tab)
 	local UI, A = ctx.UI, ctx.avatar
-	local AssetService = game:GetService("AssetService")
 	local AvatarEditorService = game:GetService("AvatarEditorService")
 	local TYPE_CAT = {[48] = "Climb", [50] = "Fall", [51] = "Idle", [52] = "Jump", [53] = "Run", [54] = "Swim", [55] = "Walk"}
 	local FULL_PACK = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim"}
+	local CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim"}
 
+	local card = UI:sideCard()
+	local vp = card.viewport
 	local pack, category, selected = nil, "Idle", nil
 	local stamp, loadingPack = 0, false
 	local selectPack, renderAnims, previewAnim, runSearch
@@ -55,17 +57,26 @@ return {order = 10, build = function(ctx, tab)
 	end
 	browse:addButton("Load More", function() runSearch(true) end)
 
-	-- ===== pratinjau & penerapan =====
-	local view = tab:addSection("Pack Preview")
-	local vp = view:addViewport(220)
+	-- ===== daftar animasi & penerapan (pratinjau tampil di kartu samping menu) =====
+	local view = tab:addSection("Pack Animations")
 	local packInfo = view:addInfo("Pack", "None")
-	local CATEGORIES = {"Idle", "Walk", "Run", "Jump", "Fall", "Climb", "Swim"}
 	local catDrop = view:addDropdown("Category", CATEGORIES, function(name)
 		category = name
 		renderAnims()
 	end)
 	catDrop:Set("Idle")
 	local animGrid = view:addGrid(130, 120, 64, false, {imgSize = 18, gap = 4})
+
+	local function applyAnim(a)
+		if not a then
+			UI:notify("Select an animation first", "error")
+			return
+		end
+		task.spawn(function()
+			local ok, why = A.applyCategory(a.cat, a.id)
+			UI:notify(ok and ("Applied: " .. a.name:sub(1, 30)) or ("Apply failed: " .. tostring(why)), ok and "success" or "error")
+		end)
+	end
 
 	renderAnims = function()
 		animGrid:Clear()
@@ -80,9 +91,18 @@ return {order = 10, build = function(ctx, tab)
 	end
 	renderAnims()
 
+	-- klik animasi = kartu preview muncul di samping menu dan langsung memutarnya
 	previewAnim = function(a)
 		stamp = stamp + 1
 		local mine = stamp
+		card:show({
+			owner = "pack", title = a.name, mode = "viewport",
+			onClose = function()
+				stamp = stamp + 1
+				vp:Clear()
+			end,
+			buttons = {{"Apply This Animation", function() applyAnim(a) end}},
+		})
 		task.spawn(function()
 			vp:SetStatus("Loading preview...")
 			local anim = A.loadAnimations(a.id)[1]
@@ -90,7 +110,9 @@ return {order = 10, build = function(ctx, tab)
 				vp:SetStatus("Could not load this animation")
 				return
 			end
-			local ok = A.playPreview(vp, anim, Enum.AnimationPriority.Action4, function() return mine == stamp end)
+			local ok = A.playPreview(vp, anim, Enum.AnimationPriority.Action4, function()
+				return mine == stamp and card.owner == "pack"
+			end)
 			if mine ~= stamp then return end
 			vp:SetStatus(ok and "" or "Preview could not animate. Apply it to see it on your character")
 		end)
@@ -125,24 +147,10 @@ return {order = 10, build = function(ctx, tab)
 			end
 			loadingPack = false
 			renderAnims()
-			local first = pack and pack.cats[category] and pack.cats[category][1]
-			if first then
-				selected = first
-				previewAnim(first)
-			end
 		end)
 	end
 
-	view:addButton("Apply Selected Animation", function()
-		if not selected then
-			UI:notify("Select an animation first", "error")
-			return
-		end
-		task.spawn(function()
-			local ok, why = A.applyCategory(selected.cat, selected.id)
-			UI:notify(ok and ("Applied: " .. selected.name:sub(1, 30)) or ("Apply failed: " .. tostring(why)), ok and "success" or "error")
-		end)
-	end)
+	view:addButton("Apply Selected Animation", function() applyAnim(selected) end)
 
 	view:addButton("Apply Full Pack", function()
 		if not pack then
@@ -163,7 +171,7 @@ return {order = 10, build = function(ctx, tab)
 		A.resetAnimations()
 		UI:notify("Animations reset", "success")
 	end)
-	view:addLabel("Browse packs above, pick a category, and tap an animation to preview it on your current avatar. Apply puts it on your character (only you see it).")
+	view:addLabel("Browse packs above, pick a category, and tap an animation to preview it on your current avatar in the card beside the menu. Apply puts it on your character (only you see it).")
 
 	task.spawn(function() runSearch(false) end)
 	ctx.modules["animations.packs"] = {shutdown = function() vp:Clear() end}

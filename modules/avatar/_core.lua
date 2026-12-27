@@ -918,21 +918,37 @@ return {order = 0, page = false, build = function(ctx)
 		return n
 	end
 
-	local charConn = LocalPlayer.CharacterAdded:Connect(function()
+	-- karakter mati/dihapus (mis. Reset Character dari Roblox): bersihkan overlay & item supaya tidak tertinggal sebagai objek di map
+	local diedConn
+	local function watchDeath(char)
+		if diedConn then diedConn:Disconnect(); diedConn = nil end
+		local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+		if hum then diedConn = hum.Died:Connect(function() A.reset() end) end
+	end
+	watchDeath(LocalPlayer.Character)
+	local removingConn = LocalPlayer.CharacterRemoving:Connect(function() A.reset() end)
+
+	local charConn = LocalPlayer.CharacterAdded:Connect(function(char)
 		if overlayDriver then overlayDriver:Disconnect(); overlayDriver = nil end
-		overlay = nil
 		camOrig = nil
+		overlay = nil
 		A.dropAnimations()
 		table.clear(hidden)
 		table.clear(hairHidden)
 		table.clear(A.added)
 		A.changed()
+		task.spawn(function()
+			char:WaitForChild("Humanoid", 10)
+			watchDeath(char)
+		end)
 	end)
 
 	ctx.modules["avatar.core"] = {
 		shutdown = function()
 			A.clear()
 			charConn:Disconnect()
+			removingConn:Disconnect()
+			if diedConn then diedConn:Disconnect() end
 		end,
 	}
 end}

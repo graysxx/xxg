@@ -3,6 +3,7 @@ return function()
 	local RunService = game:GetService("RunService")
 	local TweenService = game:GetService("TweenService")
 	local UserInputService = game:GetService("UserInputService")
+	local TextService = game:GetService("TextService")
 	local guiName = "XXGLoader"
 	pcall(function() local o = game:GetService("CoreGui"):FindFirstChild(guiName); if o then o:Destroy() end end)
 	pcall(function() local o = Players.LocalPlayer.PlayerGui:FindFirstChild(guiName); if o then o:Destroy() end end)
@@ -23,7 +24,7 @@ return function()
 	local BG, TEXT, MUTED = Color3.fromRGB(241, 243, 249), Color3.fromRGB(40, 43, 66), Color3.fromRGB(128, 133, 158)
 	local ACCENT, ACCENT_LIGHT = Color3.fromRGB(124, 92, 246), Color3.fromRGB(167, 139, 250)
 	local TRACK, BORDER, RED = Color3.fromRGB(214, 219, 236), Color3.fromRGB(221, 225, 240), Color3.fromRGB(239, 68, 68)
-	local W, H = 360, 214
+	local W, H = 360, 200
 
 	local gui = new("ScreenGui", {
 		Name = guiName, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999,
@@ -87,83 +88,85 @@ return function()
 		end
 	end
 
-	-- ===== Shuffle: teks besar di tengah, terus mengacak lalu mengunci per huruf =====
-	local target = "XXG"
-	local CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&@$"
-	local title = new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), Size = UDim2.new(1, -24, 0, 58),
-		BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = 46, TextColor3 = ACCENT,
-		Text = target, ZIndex = 3, Parent = card,
+	-- ===== Shuffle: tiap huruf meluncur dari kiri ke kanan berulang kali lalu berhenti, terus diulang =====
+	local TITLE_SIZE, TITLE_FONT = 46, Enum.Font.GothamBlack
+	local titleHolder = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), Size = UDim2.fromOffset(W - 24, 58),
+		BackgroundTransparency = 1, ZIndex = 3, Parent = card,
 	})
-	local function shuffleText(t)
-		local n = #target
-		local cycle = 0.45 + n * 0.16 + 1.2
-		local ct = t % cycle
-		local out = {}
-		for i = 1, n do
-			local ch = target:sub(i, i)
-			if ch == " " or ct >= 0.45 + (i - 1) * 0.16 then
-				out[i] = ch
-			else
-				local r = math.random(#CHARS)
-				out[i] = CHARS:sub(r, r)
-			end
+	local cells = {}
+	local function buildTitle(text)
+		for _, c in ipairs(cells) do c.frame:Destroy() end
+		cells = {}
+		local widths, total = {}, 0
+		for i = 1, #text do
+			local ch = text:sub(i, i)
+			local w = math.ceil(TextService:GetTextSize(ch, TITLE_SIZE, TITLE_FONT, Vector2.new(400, 100)).X) + 2
+			widths[i], total = w, total + w
 		end
-		return table.concat(out)
+		local x = (W - 24 - total) / 2
+		for i = 1, #text do
+			local ch = text:sub(i, i)
+			local frame = new("Frame", {
+				Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(widths[i], 58), BackgroundTransparency = 1,
+				ClipsDescendants = true, ZIndex = 3, Parent = titleHolder,
+			})
+			local function letter()
+				return new("TextLabel", {
+					Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = TITLE_FONT, TextSize = TITLE_SIZE,
+					TextColor3 = ACCENT, Text = ch, ZIndex = 3, Parent = frame,
+				})
+			end
+			cells[i] = {frame = frame, a = letter(), b = letter(), w = widths[i]}
+			x = x + widths[i]
+		end
+	end
+	buildTitle("XXG")
+
+	local PASS, PASSES, STAGGER, HOLD = 0.3, 2, 0.12, 1.4
+	local function updateTitle(t)
+		local cycle = #cells * STAGGER + PASS * PASSES + HOLD
+		local ct = t % cycle
+		for i, c in ipairs(cells) do
+			local lt = ct - (i - 1) * STAGGER
+			local s = c.w -- diam: huruf a ada di posisi 0
+			if lt > 0 and lt < PASS * PASSES then
+				local p = (lt / PASS) % 1
+				s = c.w * (1 - (1 - p) ^ 3) -- tiap putaran meluncur kiri ke kanan
+			end
+			c.a.Position = UDim2.fromOffset(s - c.w, 0) -- masuk dari kiri
+			c.b.Position = UDim2.fromOffset(s, 0)       -- keluar ke kanan
+		end
 	end
 
-	local status = new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), Size = UDim2.new(1, -40, 0, 16),
-		BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = MUTED,
-		TextTruncate = Enum.TextTruncate.AtEnd, Text = "Starting...", ZIndex = 3, Parent = card,
-	})
-
-	-- ===== Elastic slider: bergerak otomatis mengikuti progres loading =====
-	local TX0, TW, TY, TRACK_H = 46, W - 92, 148, 8
-	for i, glyph in ipairs({"−", "+"}) do
-		new("TextLabel", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(i == 1 and 26 or W - 26, TY), Size = UDim2.fromOffset(20, 20),
-			BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = MUTED, Text = glyph, ZIndex = 3, Parent = card,
-		})
+	-- ===== Persen + deretan batang naik-turun, terisi dari kiri ke kanan mengikuti progres =====
+	local N, BW, BGAP, BAR_Y = 24, 8, 4, 124
+	local barsW = N * BW + (N - 1) * BGAP
+	local bars = {}
+	for i = 1, N do
+		bars[i] = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset((W - barsW) / 2 + (i - 1) * (BW + BGAP) + BW / 2, BAR_Y),
+			Size = UDim2.fromOffset(BW, 8), BackgroundColor3 = TRACK, BorderSizePixel = 0, ZIndex = 3, Parent = card,
+		}, {round(UDim.new(0, 3))})
 	end
-	local track = new("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(TX0, TY), Size = UDim2.fromOffset(TW, TRACK_H),
-		BackgroundColor3 = TRACK, BorderSizePixel = 0, ZIndex = 3, Parent = card,
-	}, {round()})
-	local fillGrad = new("UIGradient", {Color = ColorSequence.new(ACCENT_LIGHT, ACCENT)})
-	local fill = new("Frame", {
-		Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 4, Parent = track,
-	}, {round(), fillGrad})
-	local knob = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(18, 18),
-		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 5, Parent = track,
-	}, {round(), new("UIStroke", {Color = ACCENT, Thickness = 2})})
 	local percent = new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0, 0, 0, -12), Size = UDim2.fromOffset(50, 16),
-		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = TEXT, Text = "0%", ZIndex = 5, Parent = track,
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, BAR_Y + 32), Size = UDim2.fromOffset(100, 22),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = TEXT, Text = "0%", ZIndex = 3, Parent = card,
 	})
-	new("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(1, -24, 0, 12),
-		BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 9, TextColor3 = MUTED, Text = "drag to move", ZIndex = 3, Parent = card,
+	-- pesan hanya muncul kalau gagal
+	local status = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, BAR_Y + 56), Size = UDim2.new(1, -40, 0, 14),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = RED,
+		TextTruncate = Enum.TextTruncate.AtEnd, Text = "", Visible = false, ZIndex = 3, Parent = card,
 	})
-
-	local lastBump = 0
-	local function bump() -- knob dan jalur "melar" lalu memantul, seperti elastic slider
-		if os.clock() - lastBump < 0.18 then return end
-		lastBump = os.clock()
-		knob.Size = UDim2.fromOffset(27, 27)
-		track.Size = UDim2.fromOffset(TW, 14)
-		local info = TweenInfo.new(0.6, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out)
-		TweenService:Create(knob, info, {Size = UDim2.fromOffset(18, 18)}):Play()
-		TweenService:Create(track, info, {Size = UDim2.fromOffset(TW, TRACK_H)}):Play()
-	end
 
 	TweenService:Create(card, TweenInfo.new(0.25), {GroupTransparency = 0}):Play()
 	TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
 
 	local L = {target = 0, shown = 0, failed = false, closed = false}
 
-	-- kartu loading bisa digeser
+	-- kartu loading tetap bisa digeser
 	local dragging, dragStart, startPos
 	card.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -187,27 +190,35 @@ return function()
 		L.shown = L.shown + (L.target - L.shown) * math.min(1, dt * 5)
 		if L.target - L.shown < 0.05 then L.shown = L.target end
 		local frac = math.clamp(L.shown / 100, 0, 1)
-		fill.Size = UDim2.new(frac, 0, 1, 0)
-		knob.Position = UDim2.new(frac, 0, 0.5, 0)
-		percent.Position = UDim2.new(frac, 0, 0, -12)
 		percent.Text = math.floor(L.shown + 0.5) .. "%"
+
+		local lead = math.max(1, math.ceil(frac * N))
+		for i, bar in ipairs(bars) do
+			local filled = frac > 0 and (i - 0.5) / N <= frac
+			local wave = 0.5 + 0.5 * math.sin(t * 4 - i * 0.55)
+			local h = 8 + wave * (filled and 26 or 10)
+			if filled then
+				local d = math.abs(i - lead)
+				if d < 2 then h = h + (2 - d) * 5 end -- batang di ujung progres sedikit lebih tinggi
+			end
+			bar.Size = UDim2.fromOffset(BW, h)
+			bar.BackgroundColor3 = filled and (L.failed and RED or ACCENT_LIGHT:Lerp(ACCENT, (i - 1) / (N - 1))) or TRACK
+		end
+
 		acc = acc + dt
-		if acc >= 1 / 30 then -- benang dan teks acak diperbarui 30 kali per detik
+		if acc >= 1 / 30 then -- benang dan huruf diperbarui 30 kali per detik
 			acc = 0
 			updateThreads(t)
-			title.Text = shuffleText(t)
+			updateTitle(t)
 		end
 	end)
 
 	function L.setTitle(text)
-		target = tostring(text)
+		buildTitle(tostring(text))
 	end
-	function L.set(pct, text)
+	function L.set(pct)
 		if L.failed then return end
-		local p = math.min(pct, 100)
-		if p > L.target then bump() end
-		L.target = math.max(L.target, p)
-		if text then status.Text = text end
+		L.target = math.max(L.target, math.min(pct, 100))
 	end
 	function L.close()
 		if L.closed then return end
@@ -222,13 +233,13 @@ return function()
 	function L.fail()
 		L.failed = true
 		status.Text = "Something went wrong. Details are in xxg-log.txt"
-		status.TextColor3 = RED
-		fillGrad.Color = ColorSequence.new(RED)
-		title.TextColor3 = RED
-		task.delay(5, L.close)
+		status.Visible = true
+		for _, c in ipairs(cells) do
+			c.a.TextColor3, c.b.TextColor3 = RED, RED
+		end
 	end
 	function L.finish()
-		L.set(100, "Done")
+		L.set(100)
 		local t1 = os.clock()
 		while L.shown < 99.5 and os.clock() - t1 < 1.5 do task.wait() end
 		task.wait(0.2)

@@ -2,8 +2,8 @@ return {order = 12, build = function(ctx, tab)
 	local UI, A = ctx.UI, ctx.avatar
 	local GuiService = game:GetService("GuiService")
 	local Marketplace = game:GetService("MarketplaceService")
-	local AssetService = game:GetService("AssetService")
 	local LocalPlayer = game:GetService("Players").LocalPlayer
+	local card = UI:sideCard()
 
 	local TYPE_NAMES = {
 		[2] = "T-Shirt", [8] = "Hat", [11] = "Shirt", [12] = "Pants", [17] = "Head", [18] = "Face", [27] = "Torso",
@@ -13,24 +13,15 @@ return {order = 12, build = function(ctx, tab)
 		[70] = "Left Shoe", [71] = "Right Shoe", [72] = "Dress / Skirt", [76] = "Eyebrow", [77] = "Eyelash", [79] = "Dynamic Head",
 	}
 
-	local current -- {id, bundle, info}
 	local busy = false
 	local show
 
-	-- kolom pencarian selalu ada; kartu preview hanya muncul kalau ada item yang dipilih
+	-- hanya kolom pencarian yang ada di tab; kartu preview item muncul di samping menu setelah item dipilih
 	local find = tab:addSection("Find Item")
 	local box = find:addTextBox("Item ID", "Enter item ID", function(text, enter)
 		if enter and show then show(text) end -- Enter = langsung tampilkan
 	end)
 	find:addButton("Preview Item", function() show(box:Get()) end)
-
-	local card = tab:addSection("Item Preview")
-	local grid = card:addGrid(142, 150, 128, false, {imgSize = 84, gap = 10, center = true})
-	local detail = card:addLabel("")
-	local function setCardVisible(v)
-		if card.setVisible then card:setVisible(v) end
-	end
-	setCardVisible(false)
 
 	show = function(text)
 		local id = type(text) == "number" and text or tonumber((tostring(text):gsub("%D", "")))
@@ -54,11 +45,7 @@ return {order = 12, build = function(ctx, tab)
 				UI:notify("Item not found", "error")
 				return
 			end
-			current = {id = id, bundle = bundle, info = info}
-			local image = bundle and ("rbxthumb://type=BundleThumbnail&id=" .. id .. "&w=420&h=420")
-				or ("rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420")
-			grid:Clear()
-			grid:Add(image, tostring(info.Name or id))
+
 			local price
 			local p = info.PriceInRobux
 			if info.IsForSale == false then
@@ -71,54 +58,51 @@ return {order = 12, build = function(ctx, tab)
 				price = "-"
 			end
 			local kind = bundle and "Bundle" or TYPE_NAMES[info.AssetTypeId] or ("Type " .. tostring(info.AssetTypeId))
-			detail.Text = kind .. "  •  " .. price .. "  •  by " .. (info.Creator and tostring(info.Creator.Name) or "-")
-			setCardVisible(true)
+			local name = tostring(info.Name or id)
+
+			card:show({
+				owner = "item", title = name, mode = "image",
+				image = bundle and ("rbxthumb://type=BundleThumbnail&id=" .. id .. "&w=420&h=420")
+					or ("rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"),
+				detail = kind .. "  •  " .. price .. "  •  by " .. (info.Creator and tostring(info.Creator.Name) or "-"),
+				buttons = {
+					{"Try On / Equip", function()
+						if busy then return end
+						busy = true
+						task.spawn(function()
+							local ok, why = A.equipById(id)
+							busy = false
+							if ok then
+								UI:notify("Equipped: " .. name:sub(1, 30), "success")
+							else
+								UI:notify("Equip failed: " .. tostring(why), "error")
+							end
+						end)
+					end},
+					{"View Item", function()
+						local url = (bundle and "https://www.roblox.com/bundles/" or "https://www.roblox.com/catalog/") .. id
+						local ok = pcall(function() GuiService:OpenBrowserWindow(url) end)
+						if not ok then
+							if setclipboard and pcall(setclipboard, url) then
+								UI:notify("Link copied: open it in your browser", "info")
+							else
+								UI:notify(url, "info")
+							end
+						end
+					end},
+					{"Buy Item", function()
+						local ok = pcall(function()
+							if bundle then
+								Marketplace:PromptBundlePurchase(LocalPlayer, id)
+							else
+								Marketplace:PromptPurchase(LocalPlayer, id)
+							end
+						end)
+						if not ok then UI:notify("Could not open the purchase dialog", "error") end
+					end},
+				},
+			})
 		end)
 	end
 	A.previewItem = show
-
-	card:addButton("View Item", function()
-		if not current then return end
-		local url = (current.bundle and "https://www.roblox.com/bundles/" or "https://www.roblox.com/catalog/") .. current.id
-		local ok = pcall(function() GuiService:OpenBrowserWindow(url) end)
-		if not ok then
-			if setclipboard and pcall(setclipboard, url) then
-				UI:notify("Link copied: open it in your browser", "info")
-			else
-				UI:notify(url, "info")
-			end
-		end
-	end)
-
-	card:addButton("Try On / Equip", function()
-		if not current or busy then return end
-		busy = true
-		local id, name = current.id, current.info.Name or current.id
-		task.spawn(function()
-			local ok, why = A.equipById(id)
-			busy = false
-			if ok then
-				UI:notify("Equipped: " .. tostring(name):sub(1, 30), "success")
-			else
-				UI:notify("Equip failed: " .. tostring(why), "error")
-			end
-		end)
-	end)
-
-	card:addButton("Buy Item", function()
-		if not current then return end
-		local ok = pcall(function()
-			if current.bundle then
-				Marketplace:PromptBundlePurchase(LocalPlayer, current.id)
-			else
-				Marketplace:PromptPurchase(LocalPlayer, current.id)
-			end
-		end)
-		if not ok then UI:notify("Could not open the purchase dialog", "error") end
-	end)
-
-	card:addButton("Close Preview", function()
-		current = nil
-		setCardVisible(false)
-	end)
 end}
