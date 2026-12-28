@@ -316,10 +316,41 @@ return {order = 0, page = false, build = function(ctx)
 	A.resetAnimations = restoreAnimations
 	A.dropAnimations = function() stopCtrl(false) end
 
-	local function applyAnimations(desc)
+	-- salin animasi langsung dari script Animate milik pemain yang disalin
+	local function applyFromAnimate(src)
+		local applied = 0
+		for fname, cat in pairs(FOLDER_OF) do
+			local folder = src:FindFirstChild(fname)
+			if folder then
+				local items = {}
+				for _, ch in ipairs(folder:GetChildren()) do
+					if ch:IsA("Animation") and ch.AnimationId ~= "" then table.insert(items, ch:Clone()) end
+				end
+				if #items > 0 then
+					local k = startCtrl()
+					if not k then return applied end
+					k.sets[cat] = items
+					k.broken[cat] = nil
+					applied = applied + 1
+				end
+			end
+		end
+		local k = ctrl
+		if k then
+			if k.cur then pcall(function() k.cur:Stop(0.2) end) end
+			k.name, k.cur, k.watch = nil, nil, nil
+		end
+		return applied
+	end
+
+	local function applyAnimations(desc, src)
 		local c = A.character()
 		if not (c and c:FindFirstChild("Animate")) then return false, "this game has no default Animate script" end
 		restoreAnimations() -- mulai dari animasi bawaan game, lalu terapkan milik avatar yang disalin
+		if src and src.Parent then
+			local n = applyFromAnimate(src)
+			if n > 0 then return true end
+		end
 		local anyId, applied = false, 0
 		for field, cat in pairs(DESC_ANIM) do
 			local okv, id = pcall(function() return desc[field] end)
@@ -529,7 +560,43 @@ return {order = 0, page = false, build = function(ctx)
 		return hum.HipHeight + r.Size.Y / 2
 	end
 
-	-- pasang model avatar sebagai overlay: sendi model sendiri dipertahankan, jadi proporsi & tinggi mengikuti avatar target
+	-- posisi bagian relatif ke root saat pose diam (lewat rantai sendi, tanpa animasi)
+	local function restPos(part, root)
+		local chain, p = {}, part
+		for _ = 1, 20 do
+			if p == root then break end
+			local joint
+			for _, j in ipairs(p:GetJoints()) do
+				if j:IsA("Motor6D") and j.Part1 == p then joint = j; break end
+			end
+			if not joint or not joint.Part0 then return nil end
+			table.insert(chain, joint)
+			p = joint.Part0
+		end
+		if p ~= root then return nil end
+		local cf = CFrame.new()
+		for i = #chain, 1, -1 do cf = cf * chain[i].C0 * chain[i].C1:Inverse() end
+		return cf
+	end
+
+	-- samakan tinggi kaki dan tinggi kamera dengan model. Dipanggil berulang karena ukuran mesh baru final setelah selesai dimuat
+	local function adjustOverlay(model, weld, mroot)
+		local c, h = A.character(), A.humanoid()
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		local mh = model:FindFirstChildWhichIsA("Humanoid")
+		if not (c and h and root and mroot.Parent and weld.Parent) then return end
+		local ourFeet, theirFeet = feetOffset(h, root), feetOffset(mh or h, mroot)
+		weld.C0 = CFrame.new(0, theirFeet - ourFeet, 0)
+		local ourHead, theirHead = c:FindFirstChild("Head"), model:FindFirstChild("Head")
+		local ourRest = ourHead and restPos(ourHead, root)
+		local theirRest = theirHead and restPos(theirHead, mroot)
+		if ourRest and theirRest then
+			camOrig = camOrig or h.CameraOffset
+			local diff = (theirFeet + theirRest.Position.Y) - (ourFeet + ourRest.Position.Y)
+			set(h, "CameraOffset", camOrig + Vector3.new(0, diff, 0))
+		end
+	end
+
 	local function show(model)
 		local c, h = A.character(), A.humanoid()
 		local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -555,16 +622,7 @@ return {order = 0, page = false, build = function(ctx)
 			set(mh, "HealthDisplayType", Enum.HumanoidHealthDisplayType.AlwaysOff)
 		end
 
-		-- kaki model berdiri di tanah yang sama dengan kakimu, berapa pun tingginya
 		local dy = feetOffset(mh or h, mroot) - feetOffset(h, root)
-		-- kamera mengikuti tinggi kepala model (bukan rig aslimu)
-		local ourHead, theirHead = c:FindFirstChild("Head"), model:FindFirstChild("Head")
-		if ourHead and theirHead then
-			local ourEye = (ourHead.Position.Y - root.Position.Y) + feetOffset(h, root)
-			local theirEye = (theirHead.Position.Y - mroot.Position.Y) + feetOffset(mh or h, mroot)
-			camOrig = camOrig or h.CameraOffset
-			set(h, "CameraOffset", camOrig + Vector3.new(0, theirEye - ourEye, 0))
-		end
 		mroot.CFrame = root.CFrame * CFrame.new(0, dy, 0)
 		local w = Instance.new("Weld")
 		w.Name = "XXG_Weld"
@@ -572,7 +630,6 @@ return {order = 0, page = false, build = function(ctx)
 		w.C0, w.C1 = CFrame.new(0, dy, 0), CFrame.new()
 		w.Parent = mroot
 
-		-- sembunyikan tubuh dan aksesori bawaan rigmu (aksesori buatan user tetap terlihat)
 		for _, p in ipairs(c:GetChildren()) do
 			if p:IsA("BasePart") and p ~= root then
 				hide(p)
@@ -590,6 +647,15 @@ return {order = 0, page = false, build = function(ctx)
 		model.Parent = c
 		overlay = model
 		overlayDriver = makeDriver(c, model)
+
+		adjustOverlay(model, w, mroot)
+		task.spawn(function() -- koreksi ulang selama 5 detik pertama, saat mesh dan skala model masih menyesuaikan
+			for _ = 1, 10 do
+				task.wait(0.5)
+				if overlay ~= model then return end
+				adjustOverlay(model, w, mroot)
+			end
+		end)
 		return true
 	end
 
@@ -605,7 +671,7 @@ return {order = 0, page = false, build = function(ctx)
 		if hasAddedHair() then A.hideDefaultHair() end
 	end
 
-	local function buildInner(desc, withAnim)
+	local function buildInner(desc, withAnim, srcAnimate)
 		local h = A.humanoid()
 		if not (h and desc) then return false, "no character" end
 
@@ -629,7 +695,7 @@ return {order = 0, page = false, build = function(ctx)
 
 		if withAnim then
 			task.spawn(function()
-				local okA, changed, why = pcall(applyAnimations, desc)
+				local okA, changed, why = pcall(applyAnimations, desc, srcAnimate)
 				if okA and changed then
 					UI:notify("Animations copied", "success")
 				else
@@ -640,8 +706,8 @@ return {order = 0, page = false, build = function(ctx)
 		return true
 	end
 
-	function A.build(desc, withAnim)
-		local ok, a, b = pcall(buildInner, desc, withAnim)
+	function A.build(desc, withAnim, srcAnimate)
+		local ok, a, b = pcall(buildInner, desc, withAnim, srcAnimate)
 		if not ok then return false, A.short(a) end
 		if a then A.changed() end
 		return a, b

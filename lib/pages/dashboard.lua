@@ -192,16 +192,27 @@ return function(L)
 			local open = false
 			local toggle = create("TextButton", {
 				Size = UDim2.new(1, 0, 0, 28), LayoutOrder = 2, BackgroundColor3 = Theme.Card, BorderSizePixel = 0,
-				AutoButtonColor = false, Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = Theme.SubText, Text = "", Parent = content,
+				AutoButtonColor = false, Text = "", Parent = content,
 			}, {corner(8), stroke(Theme.Border, 0.4)})
 			surface(toggle, 0.5)
+			local label = newLabel({
+				Text = "", Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -40, 1, 0),
+				TextSize = 11, TextColor3 = Theme.SubText, Parent = toggle,
+			})
+			local arrow = L.chevron(create("Frame", {
+				AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(14, 14),
+				BackgroundTransparency = 1, Parent = toggle,
+			}), Theme.SubText, 12)
 			local function setText()
-				toggle.Text = open and "Hide older updates  ▴" or ("Older updates (" .. (#items - 1) .. ")  ▾")
+				label.Text = open and "Hide older updates" or ("Older updates (" .. (#items - 1) .. ")")
 			end
 			toggle.MouseButton1Click:Connect(function()
 				open = not open
 				older.Visible = open
 				setText()
+				game:GetService("TweenService"):Create(arrow, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Rotation = open and 180 or 0, -- panah ke bawah saat tertutup, ke atas saat terbuka
+				}):Play()
 			end)
 			setText()
 		end

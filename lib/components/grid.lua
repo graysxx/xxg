@@ -102,7 +102,7 @@ return function(L)
 					local ring = create("Frame", {
 						AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -13, 0, 13), Size = UDim2.fromOffset(14, 14),
 						BackgroundTransparency = 1, ZIndex = 2, Parent = cell,
-					}, {corner(1), ringStroke})
+					}, {create("UICorner", {CornerRadius = UDim.new(1, 0)}), ringStroke})
 					ring:SetAttribute("NoTheme", true)
 					ringStroke:SetAttribute("NoTheme", true)
 

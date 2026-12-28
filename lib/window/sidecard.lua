@@ -51,10 +51,16 @@ return function(L)
 		})
 		local closeBtn = create("TextButton", {
 			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(22, 22),
-			BackgroundTransparency = 1, AutoButtonColor = false, Font = Enum.Font.GothamBold, TextSize = 13,
-			TextColor3 = Theme.Muted, Text = "✕", Parent = header,
+			BackgroundTransparency = 1, AutoButtonColor = false, Text = "", Parent = header,
 		})
-		closeBtn:SetAttribute("NoTheme", true)
+		local xIcon = L.xmark(closeBtn, Theme.Muted, 12)
+		local function tintX(color)
+			for _, b in ipairs(xIcon:GetChildren()) do
+				if b:IsA("Frame") then b.BackgroundColor3 = color end
+			end
+		end
+		closeBtn.MouseEnter:Connect(function() tintX(Theme.Text) end)
+		closeBtn.MouseLeave:Connect(function() tintX(Theme.Muted) end)
 
 		-- area gambar: viewport 3D atau gambar item
 		local media = create("Frame", {

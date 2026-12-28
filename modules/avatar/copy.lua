@@ -35,16 +35,19 @@ return {order = 10, build = function(ctx, tab)
 
 		task.spawn(function()
 			local ok, err = pcall(function()
-				local desc, userId
+				local desc, userId, srcAnimate
 				-- pemain yang ada di server: pakai tampilan yang sedang dipakainya sekarang
 				local p = findInServer(name)
 				if p then
 					userId = p.UserId
-					local h = p.Character and p.Character:FindFirstChildWhichIsA("Humanoid")
+					local char = p.Character
+					local h = char and char:FindFirstChildWhichIsA("Humanoid")
 					if h then
 						local okD, d = pcall(function() return h:GetAppliedDescription() end)
 						if okD and d then desc = d end
 					end
+					-- script Animate pemain itu berisi animasi yang benar-benar dia pakai (idle, jalan, lari, loncat, dll.)
+					srcAnimate = char and char:FindFirstChild("Animate")
 				end
 				if not userId then
 					local okId, id = pcall(function() return Players:GetUserIdFromNameAsync(name) end)
@@ -70,7 +73,7 @@ return {order = 10, build = function(ctx, tab)
 				end
 				A.clearAdded()
 				A.desc = desc
-				local okB, why = A.build(desc, true)
+				local okB, why = A.build(desc, true, srcAnimate)
 				if not okB then error(tostring(why)) end
 			end)
 			busy = false
@@ -87,5 +90,5 @@ return {order = 10, build = function(ctx, tab)
 		if enter then copyFrom(text) end -- Enter = langsung salin
 	end)
 	section:addButton("Apply Avatar", function() copyFrom(box:Get()) end)
-	section:addLabel("Copies a player's full avatar: body, height and proportions, head, face, hair, accessories, layered and classic clothing, and animations. If the player is in this server, what they are wearing right now is copied. Only you can see it.")
+	section:addLabel("Copies a player's full avatar: body, height and proportions, head, face, hair, accessories, layered and classic clothing, and animations. If the player is in this server, what they are wearing and playing right now is copied. Only you can see it.")
 end}
